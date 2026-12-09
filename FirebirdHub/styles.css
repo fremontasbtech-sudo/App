@@ -662,6 +662,11 @@ body.dd-open .askfab{visibility:hidden} /* a Sport or Level list is open: don't 
 .asklog{flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:8px}
 .askmsg{max-width:85%; padding:9px 12px; border-radius:var(--r); font-size:14px; line-height:1.4; white-space:pre-wrap}
 .askmsg.bot{align-self:flex-start; background:#fff; border:1.5px solid var(--line,#e4d9c4); color:var(--ink,#271510)}
+.askmsg .askp{margin:0; white-space:pre-wrap}
+.askmsg .askp + .askp, .askmsg .askli + .askp, .askmsg .askp + .askli{margin-top:6px}
+.askmsg .askli{margin:0; padding-left:18px}
+.askmsg .askli li + li{margin-top:4px}
+.askmsg strong{font-weight:700}
 .askmsg.me{align-self:flex-end; background:var(--gold-soft,#FFE9A8); color:var(--ink,#271510)}
 .askmsg.local{border-left:4px solid var(--gold,#FFC91F)}
 .askmsg.crisis{border:2px solid var(--cardinal,#8F1106); max-width:100%}
