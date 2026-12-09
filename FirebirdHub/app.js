@@ -3406,18 +3406,18 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
       var ct = (res.headers.get("content-type")||"").toLowerCase();
       if(ct.indexOf("text/event-stream")<0 || !res.body || !res.body.getReader || typeof TextDecoder==="undefined"){
         var d = null; try{ d = await res.json(); }catch(e){}
-        if(d && typeof d.answer==="string" && d.answer.trim()) return { text: d.retryAfter ? busyText(d.answer, d.retryAfter) : d.answer, fallback:!!d.fallback, source:d.source||"", note:typeof d.note==="string" ? d.note : "" };
+        if(d && typeof d.answer==="string" && d.answer.trim()) return { text: d.retryAfter ? busyText(d.answer, d.retryAfter) : d.answer, fallback:!!d.fallback, source:d.source||"", note:typeof d.note==="string" ? d.note : "", next:d.next };
         if(res.status===429) return { text:BUSY(), fallback:true };
         var je = new Error("no stream"); je.noServer = res.status>=500 || res.status===404; throw je;
       }
-      var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", err = "", done = false, partial = false, src = "", note = "";
+      var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", err = "", done = false, partial = false, src = "", note = "", next = null;
       var handle = function(line){
         if(line.indexOf("data:")!==0) return;
         var ev; try{ ev = JSON.parse(line.slice(5).trim()); }catch(e){ return; }
         if(!ev) return;
         if(ev.t==="delta" && typeof ev.text==="string"){ text += ev.text; onText(text); }
         else if(ev.t==="error"){ err = typeof ev.text==="string" ? busyText(ev.text, ev.wait) : ""; }
-        else if(ev.t==="done"){ done = true; partial = !!ev.partial; src = ev.source || ""; note = typeof ev.note==="string" ? ev.note : ""; }
+        else if(ev.t==="done"){ done = true; partial = !!ev.partial; src = ev.source || ""; note = typeof ev.note==="string" ? ev.note : ""; next = ev.next || null; }
       };
       while(!done){
         var r = await reader.read();
@@ -3427,7 +3427,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
         while(!done && (i = buf.indexOf("\n\n"))>=0){ buf.slice(0,i).split("\n").forEach(handle); buf = buf.slice(i+2); }
       }
       if(!done && buf) buf.split("\n").forEach(handle);
-      if(text) return { text:text, partial: partial || !done, source:src, note:note };
+      if(text) return { text:text, partial: partial || !done, source:src, note:note, next:next };
       if(err) return { text:err, fallback:true };
       return { text:TRY_AGAIN(), fallback:true };
     }catch(e){
@@ -3443,7 +3443,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
       if(res.status===429) return { text:BUSY(), fallback:true };
       var d = await res.json();
       var a = (d && typeof d.answer==="string" && d.answer.trim()) || "";
-      return a ? { text: d.retryAfter ? busyText(a, d.retryAfter) : a, fallback:!!d.fallback, source:d.source||"", note:typeof d.note==="string" ? d.note : "" } : { text:TRY_AGAIN(), fallback:true };
+      return a ? { text: d.retryAfter ? busyText(a, d.retryAfter) : a, fallback:!!d.fallback, source:d.source||"", note:typeof d.note==="string" ? d.note : "", next:d.next } : { text:TRY_AGAIN(), fallback:true };
     }finally{ to.done(); }
   }
 
@@ -3573,11 +3573,13 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     });
     chips.hidden=!list.length;
   }
-  function followUps(c, q){
+  // nxt: follow-ups that came with the answer itself (they fit it best); otherwise by topic.
+  function followUps(c, q, nxt){
     if(!chips || queue.length) return;
     lastAsk={ c:c, q:q, lang:fhLang };
     var ql=String(q||"").trim().toLowerCase();
-    var list=nextQs(c).filter(function(x){ return x.toLowerCase()!==ql && !passed[x]; }).slice(0,2);
+    var own=(Array.isArray(nxt) ? nxt : []).filter(function(x){ return typeof x==="string" && x.trim(); }).map(function(x){ return x.trim().slice(0,80); });
+    var list=(own.length ? own : nextQs(c)).filter(function(x){ return x.toLowerCase()!==ql && !passed[x]; }).slice(0,2);
     var stick=nearBottom();
     showChips(list);
     if(stick) toBottom();
@@ -3610,11 +3612,11 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     if(busy || !queue.length) return;
     run(queue.shift());
   }
-  function done(c, q, ok){
+  function done(c, q, ok, nxt){
     answered++;
     log.removeAttribute("aria-busy");
     busy=false;
-    if(ok) followUps(c, q);
+    if(ok) followUps(c, q, nxt);
     pump();
   }
   // Classified when its turn comes, so a follow-up sees the answer before it.
@@ -3627,12 +3629,12 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     log.setAttribute("aria-busy","true");
     say(tr("Felipe is thinking","Felipe está pensando"));
     var th=thinking(c);
-    var text=null, cls="";
+    var text=null, cls="", nxt=null;
     if(c && c.route==="cannot") text=Core.cannotReply(c.reason, lang);
     else if(c && c.route==="local"){
       var loc=null;
       try{ loc = Core.answerLocal(c.intent, c.resolved || q, appData(), lang); }catch(e){ loc = null; }
-      if(loc && loc.text){ text=loc.text; cls="local"; }
+      if(loc && loc.text){ text=loc.text; cls="local"; nxt=loc.next; }
     }
     if(text!=null){
       setTimeout(function(){
@@ -3643,7 +3645,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
           if(g!==gen) return;
           say(b.textContent);
           if(cls){ remember("user", q); remember("model", text); }
-          done(c, q, true);
+          done(c, q, true, nxt);
         });
       }, Math.max(0, thinkMs(q, text, true) - (clock()-t0)));
       return;
@@ -3694,7 +3696,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
         say(b.textContent);
         var ok = text && !r.fallback && !r.partial;
         if(ok){ remember("user", q); remember("model", text); }
-        done(c, q, ok);
+        done(c, q, ok, r.next);
       });
     }
     askStream(body, onText)

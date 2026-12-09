@@ -53,7 +53,7 @@
 import { classify, cannotReply, crisisReply, intentSections, normText } from "./_felipe/core.js";
 import { nowPT, todayLines } from "./_felipe/calendar.js";
 import { buildLive, pickSections, prewarm, trimLive, fillMissing } from "./_felipe/context.js";
-import { noEmDash, dashFilter } from "./_felipe/gemini.js";
+import { noEmDash, dashFilter, nextFilter } from "./_felipe/gemini.js";
 import { askAI, providerList, allOutNow } from "./_felipe/providers.js";
 import { dataAnswer, BACK_SOON } from "./_felipe/dataanswer.js";
 import { hash, getAnswer, putAnswer, joinFlight, startFlight, ride, markPending, clearPending, pendingElsewhere, waitForAnswer, countCall, callsToday, personCount, personAdd } from "./_felipe/store.js";
@@ -283,7 +283,7 @@ export default async function handler(req, res){
       const d = fromData();
       if(d && d.kind === "data"){
         dbg("x-felipe-answered-by", "data"); dbg("x-felipe-data-why", why);
-        const extra = { source:"data", ...(v2 ? { note: BACK_SOON[lang] } : {}) };
+        const extra = { source:"data", ...(v2 ? { note: BACK_SOON[lang] } : {}), ...(d.next && d.next.length ? { next: d.next } : {}) };
         if(stream){ sendSSE({ t:"delta", text:d.text }); sendSSE({ t:"done", route:"llm", ...extra }); res.end(); }
         else sendJson(res, 200, { answer:d.text, route:"llm", ...extra });
         return;
@@ -299,8 +299,9 @@ export default async function handler(req, res){
     // 3b. A kept answer.
     const replyCached = hit=>{
       dbg("x-felipe-prompt-chars", "0"); dbg("x-felipe-answered-by", "cache");
-      if(stream){ sendSSE({ t:"delta", text:hit.text }); sendSSE({ t:"done", route:"llm" }); res.end(); }
-      else sendJson(res, 200, { answer:hit.text, route:"llm" });
+      const nx = Array.isArray(hit.next) && hit.next.length ? { next: hit.next } : {};
+      if(stream){ sendSSE({ t:"delta", text:hit.text }); sendSSE({ t:"done", route:"llm", ...nx }); res.end(); }
+      else sendJson(res, 200, { answer:hit.text, route:"llm", ...nx });
     };
     if(key.key){
       const hit = await getAnswer(key.key);
@@ -333,13 +334,15 @@ export default async function handler(req, res){
       if(await overPersonLimit(ip, cid)){ await replyData("limit"); return; }
     }
     const runAI = (signal, emit)=>{
-      const df = dashFilter();
-      return askAI({ system, contents, temperature, signal, shrink, only, onDelta: piece=>{ const s = df.push(piece); if(s) emit(s); } })
+      const df = dashFilter(), nf = nextFilter();
+      return askAI({ system, contents, temperature, signal, shrink, only, onDelta: piece=>{ const s = nf.push(df.push(piece)); if(s) emit(s); } })
         .then(out=>{
           // The day's budget counts questions that reached a provider (not ones skipped because
           // every model was already out).
           if(out.attempts && out.attempts.length) countToday();
-          const tail = df.end(); if(tail) emit(tail); return out;
+          const a = nf.push(df.end()), e = nf.end(), tail = (a + e.tail).replace(/\s+$/, "");
+          if(tail) emit(tail);
+          return { ...out, next: e.next };
         });
     };
     let out, full = "";
@@ -356,7 +359,7 @@ export default async function handler(req, res){
           // (Groq, Cerebras, OpenRouter: other models, often a shorter prompt) is kept only 5
           // minutes, so Gemini's answer replaces it soon. Every Gemini model gets the full prompt.
           if(o.ok && text && /^stop$/i.test(String(o.finish || "")))
-            await putAnswer(key.key, text, o.provider === "gemini" ? key.ttl : Math.min(key.ttl, BACKUP_TTL_S), o.id).catch(()=>{});
+            await putAnswer(key.key, text, o.provider === "gemini" ? key.ttl : Math.min(key.ttl, BACKUP_TTL_S), o.id, o.next).catch(()=>{});
           return o;
         }catch(e){ return { text:"", ok:false, emitted:fl.chunks.length > 0 }; }
         finally{ clearPending(key.key).catch(()=>{}); }
@@ -374,10 +377,11 @@ export default async function handler(req, res){
       await replyData(out.allExhausted ? "exhausted" : out.blocked ? "blocked" : "failed"); return;
     }
     dbg("x-felipe-answered-by", "llm"); dbg("x-felipe-prompt-chars", String(promptChars));
-    if(!stream){ sendJson(res, 200, { answer:noEmDash(full), route:"llm" }); return; }
+    const nx = Array.isArray(out.next) && out.next.length ? { next: out.next } : {};
+    if(!stream){ sendJson(res, 200, { answer:noEmDash(full).trim(), route:"llm", ...nx }); return; }
     // A stream that broke after some text keeps that text; partial tells the app it was cut.
     // The debug "prov" field stands in for x-felipe-provider, which a stream can't send late.
-    sendSSE({ t:"done", route:"llm", ...(!out.ok ? { partial:true } : {}), ...(DEBUG_HEADERS ? { prov: out.id || "none" } : {}) });
+    sendSSE({ t:"done", route:"llm", ...nx, ...(!out.ok ? { partial:true } : {}), ...(DEBUG_HEADERS ? { prov: out.id || "none" } : {}) });
     res.end();
   }catch(e){
     if(send){ send(wellbeing ? { t:"delta", text:msg.support } : { t:"error", text:msg.error }); send({ t:"done" }); res.end(); }
