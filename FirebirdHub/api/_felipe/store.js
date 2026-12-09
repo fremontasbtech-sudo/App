@@ -106,8 +106,8 @@ export async function getAnswer(key){
   }
   return undefined;
 }
-export async function putAnswer(key, text, ttlS, by){
-  const k = "a:"+key, v = { text, at: Date.now(), exp: Date.now() + ttlS*1000, by: by || "" };
+export async function putAnswer(key, text, ttlS, by, next){
+  const k = "a:"+key, v = { text, at: Date.now(), exp: Date.now() + ttlS*1000, by: by || "", ...(next && next.length ? { next } : {}) };
   memSet(k, v, ttlS);
   await sharedSet(k, v, ttlS, ["felipe", "felipe-answers"]);
 }

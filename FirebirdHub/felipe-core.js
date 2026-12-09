@@ -1438,6 +1438,10 @@
       if (after) return head + (lang === "es" ? " El próximo: " : " The next one: ") + gameSentence(after, today, lang, true);
       return head + (lang === "es" ? " La pestaña Deportes tiene la temporada completa y los resultados." : " The Sports tab has the full season and results.");
     }
+    // "When is the next X" gets one short answer, the soonest match; the chips offer the rest.
+    // Only a question that asks for several ("what games are coming up") gets a list.
+    var many = /\b(?:games|meets|matches|coming up|upcoming|schedule|any|this week|this weekend|next week|partidos|competencias|esta semana|fin de semana)\b/.test(n);
+    if (!many) return { text: briefGame(pool[0], today, lang), next: gameNext(pool, sp, lang) };
     var lines = [];
     if (sp && !gender && !level && !senior && !bell) {
       // Every matching team and level, soonest first, one line each.
@@ -1453,7 +1457,41 @@
     } else {
       for (var k2 = 0; k2 < pool.length && lines.length < 3; k2++) lines.push(gameSentence(pool[k2], today, lang, true));
     }
-    return lines.join(" ");
+    return { text: lines.join(" "), next: gameNext(pool, sp, lang, true) };
+  }
+  // One game, date first: "Friday, Dec 11 at 3:00 PM: Wrestling Girls Varsity, Webber Lawson Memorial at Fremont High School."
+  function briefGame(g, today, lang) {
+    var es = lang === "es";
+    var date = onDay(g.date, today, lang).replace(/^(?:on|el) /, ""), tm = fmtGameTime(g.time, lang);
+    date = date.charAt(0).toUpperCase() + date.slice(1) + (tm ? (es ? " a las " : " at ") + tm : "");
+    var team = ((g.sport || "") + " " + (g.level || "")).trim();
+    var opp = String(g.opponent || "").trim(), ha = String(g.homeAway || ""), away = /away/i.test(ha), home = g.home || /home/i.test(ha);
+    var loc = String(g.location || "").trim(), what;
+    if (isBellGame(g)) what = "Bell Game " + ((away || (!ha && /homestead/i.test(loc))) ? (es ? "en" : "at") : "vs") + " Homestead";
+    else if (opp && (EVENT_NAME_RE.test(opp) || isMeetSport(g.sport) && !/^[A-Z][\w .'-]+$/.test(opp)))
+      what = opp.replace(/^the /i, "") + (loc && opp.toLowerCase().indexOf(loc.toLowerCase()) < 0 ? (es ? " en " : " at ") + loc : "");
+    else if (opp) what = (away ? (es ? "en " : "at ") : "vs ") + opp + (home ? (es ? " (en casa)" : " (home)") : "");
+    else what = loc ? (es ? "en " : "at ") + loc : (home ? (es ? "en casa" : "at home") : "");
+    var tag = isSenior(g) ? " (Senior Night)" : "";
+    return date + ": " + team + (what ? (/^(?:at|vs|en) /.test(what) ? " " : ", ") + what : "") + "." + tag;
+  }
+  // Two tap-to-ask follow-ups for a games answer: another team that also plays, then the team's record or the full list.
+  function gameNext(pool, sp, lang, listed) {
+    var es = lang === "es", g = pool[0], out = [];
+    var team = function (x) { return ((x.sport || "") + " " + (x.level || "")).trim(); };
+    if (!listed) {
+      for (var i = 1; i < pool.length; i++) {
+        if (team(pool[i]) !== team(g)) { var meet = isMeetSport(pool[i].sport);
+          out.push(es ? "¿Cuándo " + (meet ? "compite " : "juega ") + team(pool[i]) + "?" : "When does " + team(pool[i]) + (meet ? " compete" : " play") + " next?"); break; }
+      }
+    }
+    if (g && g.opponent && !isMeetSport(g.sport) && !EVENT_NAME_RE.test(g.opponent)) out.push(es ? "¿Cuál es el récord de " + team(g) + "?" : "What is " + team(g) + "'s record?");
+    if (out.length < 2 && !listed) {
+      var unit = unitWord(sp && sp[2], lang, true);
+      out.push(es ? "¿Qué " + unit + (sp ? " de " + sp[2] : "") + " vienen?" : "What " + (sp ? sp[2] + " " : "") + unit + " are coming up?");
+    }
+    if (out.length < 2) out.push(es ? "¿Cuándo es el próximo partido en casa?" : "When is the next home game?");
+    return out.slice(0, 2);
   }
 
   /* --- local answers: spirit, announcements, small talk --- */
@@ -1533,8 +1571,12 @@
       var now = D.now instanceof Date && !isNaN(D.now) ? D.now : ptNow();
       var T = tables(D);
       if (SCHEDULE_INTENTS[intent] && (!T.schedules || !T.schedules.mon)) return null;
-      var text = fn(norm(question), D, now, lang, T);
-      return text ? { text: tidy(text), source: "app" } : null;
+      var r = fn(norm(question), D, now, lang, T);
+      var text = r && typeof r === "object" ? r.text : r;
+      if (!text) return null;
+      var out = { text: tidy(text), source: "app" };
+      if (r && Array.isArray(r.next) && r.next.length) out.next = r.next.slice(0, 2);
+      return out;
     } catch (e) { return null; }
   }
 

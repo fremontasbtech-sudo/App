@@ -422,7 +422,7 @@ export function dataAnswer({ intent, text, lang, sections, data, now, assignment
     // 2. felipe-core's own instant answers (the same ones the app gives on the phone).
     if(Core.answerLocal && (Core.LOCAL_INTENTS || []).includes(i)){
       const r = Core.answerLocal(i, orig, appData(d, now, lang, ptWall()), lang);
-      if(r && r.text) return done(r.text);
+      if(r && r.text) return { ...done(r.text), ...(r.next ? { next: r.next } : {}) };
     }
     // 3. Fixed facts about the app.
     const app = appAnswer(text, lang); if(app) return done(app);

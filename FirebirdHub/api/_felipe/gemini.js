@@ -49,6 +49,34 @@ export function dashFilter(){
   };
 }
 
+/* The prompt asks for a last line "NEXT: question | question" (follow-ups the app shows as
+   tap-to-ask chips). This passes the answer through and keeps that line out of it: text that
+   could be the start of it is held back until it is clearly not. end() gives { tail, next }. */
+export function nextFilter(){
+  let buf = "", sent = 0, cut = -1;
+  const MARK = "NEXT:";
+  const hold = b=>{
+    const nl = b.lastIndexOf("\n"), rest = b.slice(nl + 1).replace(/^[ \t]+/, "").toUpperCase().replace(/[ \t]+:/, ":");
+    return rest.length < MARK.length && MARK.startsWith(rest) ? Math.max(nl, 0) : b.length;
+  };
+  return {
+    push(chunk){
+      buf += chunk;
+      if(cut < 0){ const m = /(^|\n)[ \t]*NEXT[ \t]*:/i.exec(buf); if(m) cut = m.index; }
+      const safe = Math.max(sent, cut >= 0 ? cut : hold(buf));
+      const out = buf.slice(sent, safe); sent = safe; return out;
+    },
+    end(){
+      const tail = cut >= 0 ? buf.slice(sent, cut) : buf.slice(sent);
+      sent = buf.length;
+      const line = cut >= 0 ? buf.slice(cut).replace(/^\s*NEXT[ \t]*:/i, "").split("\n")[0] : "";
+      const next = line.split("|").map(x=> x.replace(/^[\s\-*"'“]+|[\s"'”]+$/g, "").trim())
+        .filter(x=> x.length >= 3 && x.length <= 80).slice(0, 2);
+      return { tail, next };
+    }
+  };
+}
+
 const partsText = data=>{
   try{ return (data.candidates[0].content.parts||[]).filter(p=>!p.thought).map(p=>p.text||"").join(""); }catch(e){ return ""; }
 };

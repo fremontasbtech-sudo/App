@@ -353,12 +353,17 @@ test("past event not found falls through", () => assert.equal(ans("next_event", 
 test("no events this week", () => hasAll(ans("next_event", "any events this week"), ["nothing on the events calendar", "Club Monthly Check-In Due"], "week events"));
 test("next game overall skips practices and played games", () => {
   const t = ans("next_game", "next game");
-  hasAll(t, ["Next up", "Boys Basketball Varsity plays at Milpitas", "Thursday, Nov 19"], "next game");
+  hasAll(t, ["Boys Basketball Varsity at Milpitas", "Thursday, Nov 19"], "next game");
   assert.ok(!/Rancho/i.test(t) && !/Gunn/.test(t));
 });
-test("every girls basketball team", () => hasAll(ans("next_game", "when is the next girls basketball game"), ["Girls Basketball JV plays Lynbrook at home", "Girls Basketball Varsity plays Lynbrook at home", "5:30 PM", "7:00 PM"], "gbb"));
+test("next girls basketball game is one short answer", () => {
+  const r = F.answerLocal("next_game", "when is the next girls basketball game", data(WED), "en");
+  hasAll(r.text, ["Girls Basketball JV vs Lynbrook (home)", "5:30 PM"], "gbb"); assert.ok(!/Varsity/.test(r.text), r.text);
+  assert.ok(r.next.some(q => /Girls Basketball Varsity/.test(q)), r.next.join(" | "));
+});
+test("coming up lists every girls basketball team", () => hasAll(ans("next_game", "what girls basketball games are coming up"), ["Girls Basketball JV plays Lynbrook at home", "Girls Basketball Varsity plays Lynbrook at home", "5:30 PM", "7:00 PM"], "gbb list"));
 test("basketball without gender lists each team", () => {
-  const t = ans("next_game", "when is the next basketball game");
+  const t = ans("next_game", "what basketball games are coming up");
   hasAll(t, ["Boys Basketball Varsity", "Girls Basketball JV", "Girls Basketball Varsity", "Boys Basketball JV"], "bb all");
 });
 test("follow-up Girls narrows to girls", () => {
@@ -372,10 +377,10 @@ test("XC is a meet, never vs", () => {
 });
 test("senior night tag", () => hasAll(ans("next_game", "when is the wrestling senior night"), ["Wrestling", "Wilcox", "Senior Night"], "senior"));
 test("named opponent narrows games", () => { const t = ans("next_game", "when do we play milpitas"); hasAll(t, ["Milpitas"], "opp"); assert.ok(!/Lynbrook/.test(t)); });
-test("bell game naming", () => hasAll(ans("next_game", "when is the bell game"), ["Bell Game: Football at Homestead"], "bell"));
+test("bell game naming", () => hasAll(ans("next_game", "when is the bell game"), ["Bell Game at Homestead"], "bell"));
 test("no upcoming tennis", () => hasAll(ans("next_game", "when is the next tennis match"), ["don't see any upcoming", "Sports tab"], "tennis"));
 test("game tonight none", () => hasAll(ans("next_game", "is there a game tonight"), ["don't see any upcoming", "today"], "tonight"));
-test("Spanish game", () => hasAll(ans("next_game", "cuándo es el próximo partido de baloncesto de chicas", WED, "es"), ["Girls Basketball", "juega contra Lynbrook en casa", "a las 7:00 p. m."], "es game"));
+test("Spanish game", () => hasAll(ans("next_game", "cuándo es el próximo partido de baloncesto de chicas", WED, "es"), ["Girls Basketball JV vs Lynbrook (en casa)", "a las 5:30 p. m."], "es game"));
 test("spirit standings sorted", () => hasAll(ans("spirit_standings", "who is winning spirit points"), ["The Seniors are in first with 1,240 points", "the Juniors (1,100)", "the Freshmen (1,030)", "the Sophomores (980)"], "spirit"));
 test("spirit standings Spanish", () => hasAll(ans("spirit_standings", "que clase va ganando", WED, "es"), ["Cuarto año va en primer lugar", "Tercer año (1,100)"], "spirit es"));
 test("announcements today, after 8:30", () => {
