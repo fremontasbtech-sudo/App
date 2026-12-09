@@ -3363,9 +3363,34 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     if(hist.length>HIST_TURNS) hist=hist.slice(-HIST_TURNS);
   }
   // Gemini is asked for plain text with "- " bullets; tidy the odd bit of markdown anyway.
+  // Keeps **bold** and "- " bullets (rich() draws them); drops headers and other markup.
   function plain(s){
-    return String(s||"").replace(/\*\*([^*\n]+)\*\*/g,"$1").replace(/__([^_\n]+)__/g,"$1")
+    return String(s||"").replace(/__([^_\n]+)__/g,"**$1**")
       .replace(/^[ \t]*[*•][ \t]+/gm,"- ").replace(/^#{1,6}[ \t]+/gm,"").replace(/\s*\u2014\s*/g,", ");
+  }
+  var unbold = function(s){ return String(s||"").replace(/\*\*/g,""); };
+  // The finished answer as DOM (never innerHTML): "- " lines become a list, **x** becomes bold.
+  function rich(s){
+    var frag=document.createDocumentFragment(), ul=null, para=null;
+    function inline(el, t){
+      String(t).split(/(\*\*[^*\n]+\*\*)/).forEach(function(part){
+        if(!part) return;
+        if(/^\*\*[^*\n]+\*\*$/.test(part)){ var b=document.createElement("strong"); b.textContent=part.slice(2,-2); el.appendChild(b); }
+        else el.appendChild(document.createTextNode(part.replace(/\*\*/g,"")));
+      });
+    }
+    String(s||"").replace(/\n{3,}/g,"\n\n").split("\n").forEach(function(line){
+      var m=/^[ \t]*(?:-|\d+[.)])[ \t]+(.*)$/.exec(line);
+      if(m){
+        if(!ul){ ul=document.createElement(/^[ \t]*\d/.test(line) ? "ol" : "ul"); ul.className="askli"; frag.appendChild(ul); }
+        var li=document.createElement("li"); inline(li, m[1]); ul.appendChild(li); para=null; return;
+      }
+      ul=null;
+      if(!line.trim()){ para=null; return; }
+      if(para) para.appendChild(document.createTextNode("\n")); else { para=document.createElement("p"); para.className="askp"; frag.appendChild(para); }
+      inline(para, line);
+    });
+    return frag;
   }
 
   /* ---------- the app's own data, for instant answers ---------- */
@@ -3518,10 +3543,10 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
       if(n>=target.length) return target.length;
       return Math.max(0, target.lastIndexOf(" ", n), target.lastIndexOf("\n", n));
     }
-    function draw(){ node.nodeValue=target.slice(0, cut(Math.floor(shown))); if(stick) follow(bub); }
+    function draw(){ node.nodeValue=unbold(target.slice(0, cut(Math.floor(shown)))); if(stick) follow(bub); }
     function done(){
       if(fin) return; fin=true;
-      var fresh=document.createTextNode(target); bub.replaceChild(fresh, node); node=fresh;
+      bub.replaceChild(rich(target), node);
       if(stick) follow(bub);
       if(cb) cb(bub);
     }

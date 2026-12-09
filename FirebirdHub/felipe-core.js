@@ -1446,27 +1446,18 @@
       // "how many days until it": lead with the count.
       if (/\b(?:how many days|how long until|how long till|how soon|cuantos dias|cuanto falta)\b/.test(n)) {
         var dd = daysBetween(today, pool[0].date);
-        txt = (dd === 0 ? (lang === "es" ? "Hoy. " : "Today. ") : dd === 1 ? (lang === "es" ? "Mañana. " : "Tomorrow. ")
-          : (lang === "es" ? "En " + dd + " días. " : "In " + dd + " days. ")) + txt;
+        if (dd > 1) txt = (lang === "es" ? "En " + dd + " días. " : "In " + dd + " days. ") + txt;   // today/tomorrow already lead
       }
       return { text: txt, next: gameNext(pool, sp, lang) };
     }
-    var lines = [];
-    if (sp && !gender && !level && !senior && !bell) {
-      // Every matching team and level, soonest first, one line each.
-      var seen = {};
-      for (var i = 0; i < pool.length && lines.length < 4; i++) {
-        var key = pool[i].sport + "|" + String(pool[i].level || "").toLowerCase();
-        if (seen[key]) continue; seen[key] = 1;
-        lines.push(gameSentence(pool[i], today, lang, true));
-      }
-    } else if (!sp && !when && !senior && !bell && !homeOnly && !awayOnly) {
-      for (var j = 0; j < pool.length && lines.length < 3; j++) lines.push(gameSentence(pool[j], today, lang, true));
-      lines[0] = (lang === "es" ? "Próximo: " : "Next up: ") + lines[0];
-    } else {
-      for (var k2 = 0; k2 < pool.length && lines.length < 3; k2++) lines.push(gameSentence(pool[k2], today, lang, true));
+    // Several: one short bullet each, soonest first (each team and level once when a sport is named).
+    var lines = [], seen = {}, max = sp && !gender && !level ? 4 : 3;
+    for (var i = 0; i < pool.length && lines.length < max; i++) {
+      var key = pool[i].sport + "|" + String(pool[i].level || "").toLowerCase();
+      if (sp && !gender && !level && !senior && !bell) { if (seen[key]) continue; seen[key] = 1; }
+      lines.push("- " + briefGame(pool[i], today, lang));
     }
-    return { text: lines.join(" "), next: gameNext(pool, sp, lang, true) };
+    return { text: lines.join("\n"), next: gameNext(pool, sp, lang, true) };
   }
   // One game, date first: "Friday, Dec 11 at 3:00 PM: Wrestling Girls Varsity, Webber Lawson Memorial at Fremont High School."
   function briefGame(g, today, lang) {
@@ -1482,7 +1473,7 @@
     else if (opp) what = (away ? (es ? "en " : "at ") : "vs ") + opp + (home ? (es ? " (en casa)" : " (home)") : "");
     else what = loc ? (es ? "en " : "at ") + loc : (home ? (es ? "en casa" : "at home") : "");
     var tag = isSenior(g) ? " (Senior Night)" : "";
-    return date + ": " + team + (what ? (/^(?:at|vs|en) /.test(what) ? " " : ", ") + what : "") + "." + tag;
+    return "**" + date + "**: " + team + (what ? (/^(?:at|vs|en) /.test(what) ? " " : ", ") + what : "") + "." + tag;
   }
   // Two tap-to-ask follow-ups for a games answer: another team that also plays, then the team's record or the full list.
   function gameNext(pool, sp, lang, listed) {
@@ -1499,8 +1490,11 @@
       var unit = unitWord(sp && sp[2], lang, true);
       out.push(es ? "¿Qué " + unit + (sp ? " de " + sp[2] : "") + " vienen?" : "What " + (sp ? sp[2] + " " : "") + unit + " are coming up?");
     }
-    if (out.length < 2) out.push(es ? "¿Cuándo es el próximo partido en casa?" : "When is the next home game?");
-    return out.slice(0, 2);
+    out.push(es ? "¿Cuándo es el próximo partido en casa?" : "When is the next home game?");
+    // A spare, for when the app already offered one of these.
+    out.push(es ? "¿Cómo les fue en el último partido?" : "How did the last game go?");
+    out.push(es ? "¿Qué partidos hay esta semana?" : "What games are this week?");
+    return out.slice(0, 4);
   }
 
   /* --- local answers: spirit, announcements, small talk --- */
@@ -1584,7 +1578,7 @@
       var text = r && typeof r === "object" ? r.text : r;
       if (!text) return null;
       var out = { text: tidy(text), source: "app" };
-      if (r && Array.isArray(r.next) && r.next.length) out.next = r.next.slice(0, 2);
+      if (r && Array.isArray(r.next) && r.next.length) out.next = r.next.slice(0, 4);
       return out;
     } catch (e) { return null; }
   }
