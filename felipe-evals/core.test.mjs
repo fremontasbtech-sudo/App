@@ -361,6 +361,7 @@ test("next girls basketball game is one short answer", () => {
   hasAll(r.text, ["Girls Basketball JV vs Lynbrook (home)", "5:30 PM"], "gbb"); assert.ok(!/Varsity/.test(r.text), r.text);
   assert.ok(r.next.some(q => /Girls Basketball Varsity/.test(q)), r.next.join(" | "));
 });
+test("how many days until the next game", () => hasAll(ans("next_game", "how many days until the next girls basketball game"), ["In 2 days.", "Friday, Nov 20"], "days"));
 test("coming up lists every girls basketball team", () => hasAll(ans("next_game", "what girls basketball games are coming up"), ["Girls Basketball JV plays Lynbrook at home", "Girls Basketball Varsity plays Lynbrook at home", "5:30 PM", "7:00 PM"], "gbb list"));
 test("basketball without gender lists each team", () => {
   const t = ans("next_game", "what basketball games are coming up");

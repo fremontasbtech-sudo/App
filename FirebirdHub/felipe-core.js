@@ -1441,7 +1441,16 @@
     // "When is the next X" gets one short answer, the soonest match; the chips offer the rest.
     // Only a question that asks for several ("what games are coming up") gets a list.
     var many = /\b(?:games|meets|matches|coming up|upcoming|schedule|any|this week|this weekend|next week|partidos|competencias|esta semana|fin de semana)\b/.test(n);
-    if (!many) return { text: briefGame(pool[0], today, lang), next: gameNext(pool, sp, lang) };
+    if (!many) {
+      var txt = briefGame(pool[0], today, lang);
+      // "how many days until it": lead with the count.
+      if (/\b(?:how many days|how long until|how long till|how soon|cuantos dias|cuanto falta)\b/.test(n)) {
+        var dd = daysBetween(today, pool[0].date);
+        txt = (dd === 0 ? (lang === "es" ? "Hoy. " : "Today. ") : dd === 1 ? (lang === "es" ? "Mañana. " : "Tomorrow. ")
+          : (lang === "es" ? "En " + dd + " días. " : "In " + dd + " days. ")) + txt;
+      }
+      return { text: txt, next: gameNext(pool, sp, lang) };
+    }
     var lines = [];
     if (sp && !gender && !level && !senior && !bell) {
       // Every matching team and level, soonest first, one line each.
