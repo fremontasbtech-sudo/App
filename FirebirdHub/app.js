@@ -3188,7 +3188,7 @@ var I18N_EN_ES = {
   "Felipe needs a short break. Please wait a minute and ask again, or check the Schedule, Clubs and Sports tabs in the meantime.":"Felipe necesita un breve descanso. Espera un minuto y vuelve a preguntar, o mientras tanto revisa las pestañas Horario, Clubes y Deportes.",
   "I couldn't answer that one. Try asking about the bell schedule, clubs, events or sports.":"No pude responder esa pregunta. Intenta preguntar sobre el horario de campanas, los clubes, los eventos o los deportes.",
   "Felipe is having a moment. Please try again in a bit, or check the Schedule, Clubs and Sports tabs.":"Felipe tiene un pequeño problema en este momento. Inténtalo de nuevo en un rato, o revisa las pestañas Horario, Clubes y Deportes.",
-  "Send":"Enviar","Felipe is an AI and can make mistakes. Answers aren't monitored live.":"Felipe es una IA y puede equivocarse. Las respuestas no se supervisan en vivo.","Close":"Cerrar",
+  "Send":"Enviar","Felipe is an AI and can make mistakes. Answers aren't monitored live.":"Felipe es una IA y puede equivocarse. Las respuestas no se supervisan en vivo.","Felipe answers from the school's own information and can be out of date. Answers aren't monitored live.":"Felipe responde con la información de la escuela y puede estar desactualizado. Las respuestas no se supervisan en vivo.","Close":"Cerrar",
   "Google sign-in":"Iniciar sesión con Google",
   "Sign in with your school Google account to see your name on the app. Photos and points still only go where you send them.":"Inicia sesión con tu cuenta escolar de Google para ver tu nombre en la app. Las fotos y los puntos solo van a donde tú los envías.",
   "Google sign-in isn't reachable on this network right now. Everything else in the app still works.":"El inicio de sesión con Google no está disponible en esta red por ahora. Todo lo demás en la app sigue funcionando.",
@@ -3201,7 +3201,7 @@ var I18N_ATTR = {
   "Schedule view":"Vista del horario","Class spirit standings":"Clasificación de espíritu por clase","Class spirit standings chart":"Gráfica de la clasificación de espíritu",
   "Filter clubs by category":"Filtrar clubes por categoría","Choose a day":"Elige un día","Team resources":"Recursos del equipo",
   "Search clubs by name…":"Busca clubes por nombre…",
-  "Ask about school, clubs, homework…":"Pregunta sobre la escuela, clubes, tareas…",
+  "Ask about school, clubs, homework…":"Pregunta sobre la escuela, clubes, tareas…","Ask about bells, events, games, clubs…":"Pregunta sobre horarios, eventos, partidos, clubes…",
   "Your name":"Tu nombre","Student ID":"ID estudiantil",
   "Close":"Cerrar","Your question":"Tu pregunta",
   "Primary":"Principal","Home":"Inicio","Bell schedule":"Horario de campanas","Spirit points":"Puntos de espíritu","Clubs":"Clubes","Sports":"Deportes","More":"Más",
@@ -3347,7 +3347,8 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     panel.hidden=false; if(back) back.hidden=false;
     fab.setAttribute("aria-expanded","true");
     renderChips();
-    setTimeout(function(){ input && input.focus(); },50);
+    // Touch screens: no automatic keyboard, which would cover the suggestions and push the page up.
+    setTimeout(function(){ if(input && !(window.matchMedia && matchMedia("(pointer: coarse)").matches)) input.focus(); },50);
   }
   function hide(returnFocus){
     if(!isOpen()) return;
@@ -3397,7 +3398,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
       return;
     }
     var list=[ tr("What period is it?","¿Qué periodo es ahora?"), tr("When is the next home game?","¿Cuándo es el próximo partido en casa?") ];
-    list.push(sgyOn() ? tr("What's due this week?","¿Qué tengo pendiente esta semana?") : tr("Help me plan my week","Ayúdame a planear mi semana"));
+    list.push(sgyOn() ? tr("What's due this week?","¿Qué tengo pendiente esta semana?") : NATIVE ? tr("What's happening this week?","¿Qué hay esta semana?") : tr("Help me plan my week","Ayúdame a planear mi semana"));
     showChips(list);
   }
 
@@ -3639,7 +3640,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     if(/^spirit/.test(i)) return [tr("Which class is winning?","¿Qué clase va ganando?"), tr("How do spirit points work?","¿Cómo funcionan los puntos de espíritu?")];
     if(/^announcements/.test(i)) return [tr("What's happening this week?","¿Qué hay esta semana?"), tr("What period is it?","¿Qué periodo es ahora?")];
     if(i==="clubs") return [tr("How do I join a club?","¿Cómo me uno a un club?"), tr("What's happening this week?","¿Qué hay esta semana?")];
-    if(/^(?:assignments|planning|study|writing)$/.test(i) && sgyOn()) return [tr("What's due tomorrow?","¿Qué tengo para mañana?"), tr("Help me plan my week","Ayúdame a planear mi semana")];
+    if(/^(?:assignments|planning|study|writing)$/.test(i) && sgyOn()) return [tr("What's due tomorrow?","¿Qué tengo para mañana?"), NATIVE ? tr("What's due this week?","¿Qué tengo pendiente esta semana?") : tr("Help me plan my week","Ayúdame a planear mi semana")];
     return [];
   }
   function showChips(list){
@@ -3797,11 +3798,14 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
    on the phone. Nothing is sent to a server. window.FHNative comes from ios-app/native/native.js.
 ===================================================== */
 // The About panel's Felipe notice, for the iOS app (no AI there).
+if(NATIVE){ const ad=document.querySelector(".askdis"); if(ad) ad.textContent="Felipe answers from the school's own information and can be out of date. Answers aren't monitored live.";
+  const ai=document.getElementById("askInput"); if(ai){ ai.placeholder="Ask about bells, events, games, clubs…"; ai.setAttribute("data-ph-en", ai.placeholder); } }
 if(NATIVE){ const fn=document.getElementById("felipeNotice"); if(fn) fn.textContent="In this app, Ask Felipe answers only from the school's own information: the bell schedule, school days, events, games, clubs, spirit points and announcements. It doesn't use AI. Questions it can't answer on your phone go to the ASB server, which reads the same school information and doesn't keep your messages. Please don't share private information with Felipe."; }
 function remindLoad(){ try{ const v=JSON.parse(localStorage.getItem(REMIND_KEY)||"{}"); return v && typeof v==="object" ? v : {}; }catch(e){ return {}; } }
 function remindSave(v){ try{ localStorage.setItem(REMIND_KEY, JSON.stringify(v)); }catch(e){} }
 // A stable positive 31-bit id for an event (its name and start).
-function remindId(e){ const k=String(e.name)+"|"+(e.when?e.when.toISOString():""); let h=7; for(let i=0;i<k.length;i++){ h=(h*31+k.charCodeAt(i))|0; } return (Math.abs(h)%1999999999)+1; }
+// Keyed on the name and the calendar day, so the Home and Sports cards for one game match.
+function remindId(e){ const d=e.at||e.when; const k=String(e.name)+"|"+(d?d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate():""); let h=7; for(let i=0;i<k.length;i++){ h=(h*31+k.charCodeAt(i))|0; } return (Math.abs(h)%1999999999)+1; }
 // One hour before it starts; for things that start in the morning (or have no real time),
 // 7:30 AM that day.
 function remindAt(e){
