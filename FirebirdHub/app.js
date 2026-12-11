@@ -3743,7 +3743,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     // v:2 = this app shows the "fuller answers are back soon" note itself (once per visit).
     var body={ question:q, history:history, lang:lang, v:2 };
     if(NATIVE) body.ai = false;   // the iPhone app: answers from the school's data only, no AI
-    if(cid) body.client = cid;
+    if(cid && !NATIVE) body.client = cid; // the iOS app sends no id: its questions are never counted or kept
     if(c && c.needsAssignments && sgyOn()){
       var items = Core.pickAssignments(c.resolved || q, sgy.items);
       if(items.length){ body.context = { assignments: items }; lastAssign = items; }
