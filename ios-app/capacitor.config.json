@@ -1,0 +1,15 @@
+{
+  "appId": "org.fremontasb.firebirdhub",
+  "appName": "Firebird Hub",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#FBF6EC",
+    "limitsNavigationsToAppBoundDomains": false,
+    "scheme": "Firebird Hub"
+  },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#8F1106", "showSpinner": false, "launchAutoHide": true },
+    "LocalNotifications": { "iconColor": "#8F1106" }
+  }
+}

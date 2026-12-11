@@ -20,7 +20,7 @@
  * 502 { ok:false, error:"unreachable" } Schoology didn't answer; the app keeps its last copy
  */
 const TZ = "America/Los_Angeles";
-const ALLOWED_ORIGINS = ["https://firebirdhub.vercel.app", "https://app-sigma-woad-53.vercel.app"];
+const ALLOWED_ORIGINS = ["https://firebirdhub.vercel.app", "https://app-sigma-woad-53.vercel.app", "capacitor://localhost"]; // last one: the iOS app
 const FEED_RE = /^(?:webcal|https?):\/\/([a-z0-9-]+\.schoology\.com)(\/calendar\/feed\/ical\/\d{4,20}\/[0-9a-f]{16,64}\/ical\.ics)$/i;
 const DAYS_AHEAD = 60;
 const MAX_ITEMS = 150;

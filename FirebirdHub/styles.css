@@ -1397,3 +1397,14 @@ html[lang="es"] .askfab span + span{font-size:12.5px}
 @media (max-width:300px){ html.bigtext .daypick button{font-size:10.5px} html.bigtext .mcls{font-size:8.5px} html.bigtext .wxico{display:none} }
 @media (max-width:360px){ .dd-name{white-space:normal; overflow-wrap:anywhere} .dd-opt{gap:8px} .dd-count{min-width:0} }
 .linkrow span{overflow-wrap:anywhere}
+
+/* iOS app only (html.native, set by ios-app/native/native.js): reminder buttons and the
+   morning-note setting. */
+.remindbtn{ display:inline-flex; align-items:center; gap:6px; min-height:44px; margin-top:var(--space-2,8px); font-size:14px; }
+.remindbtn[aria-pressed="true"]{ background:var(--gold); }
+.remindnote{ margin-top:6px; }
+.setpanel .setnote{ flex-basis:100%; margin:4px 0 0; font-size:13px; }
+.setpanel .setrow:has(.setnote){ flex-wrap:wrap; }
+html.native{ -webkit-tap-highlight-color:transparent; }
+html.native body{ overscroll-behavior-y:none; }
+html.native nav, html.native .btn, html.native .segbtn, html.native .askfab{ -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }

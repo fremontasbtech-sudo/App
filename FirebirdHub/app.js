@@ -34,6 +34,14 @@ const SPIRIT_DAYS = [
 // but is hidden from the live app for now. Set fireBucks:true to re-enable it.
 const FEATURES = { fireBucks: false };
 
+/* iOS app (Capacitor). native.js sets window.FH_NATIVE before this file runs. The files are
+   served from capacitor://localhost there, so the app's own /api calls need the full address,
+   and Google sign-in (which does not run inside an app's web view) is replaced by a first name
+   kept on the phone. On the web NATIVE is false and nothing below changes. */
+const NATIVE = !!window.FH_NATIVE;
+const API_BASE = NATIVE ? "https://firebirdhub.vercel.app" : "";
+const NATIVE_ID = "on-device"; // stands in for a Google email in the iOS app
+
 /* The Events spreadsheet (Spirit Points, Events and Sports tabs) is PRIVATE, so the app
    reads those tabs through the website's proxy, which fetches them via the owner's Apps
    Script and CDN-caches the CSV with CORS *. Never add a cache-buster to these URLs:
@@ -508,7 +516,7 @@ function renderEvents(){
       '<div class="body"><h3>'+clubEsc(e.name)+'</h3>'+
       (meta?'<p class="meta">'+meta+'</p>':"")+
       (e.desc?'<p>'+clubEsc(e.desc)+'</p>':"")+
-      tags+(e.offday?'':eventPhotos(e,now))+'</div></article>';
+      tags+(e.offday?'':eventPhotos(e,now))+(NATIVE && !e.offday ? remindBtnHtml(e) : '')+'</div></article>';
   }).join("");
   if(html === lastEventsHtml) return; // nothing changed: don't replay the card animation
   lastEventsHtml = html;
@@ -2184,9 +2192,9 @@ function applySignedInUI(){
       img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = signedIn.picture;
       _signinBtn.appendChild(img);
     }
-    const nm = document.createElement("span"); nm.setAttribute("data-noi18n",""); nm.textContent = (signedIn.name||"").split(" ")[0] || tr("Account","Cuenta");
+    const nm = document.createElement("span"); nm.setAttribute("data-noi18n",""); nm.textContent = (signedIn.name||"").split(" ")[0] || (NATIVE ? tr("You","Tú") : tr("Account","Cuenta"));
     _signinBtn.appendChild(nm);
-    _signinBtn.setAttribute("aria-label",tr("Signed in as ","Sesión iniciada como ")+signedIn.email);
+    _signinBtn.setAttribute("aria-label", NATIVE ? tr("Your name and Schoology","Tu nombre y Schoology") : tr("Signed in as ","Sesión iniciada como ")+signedIn.email);
   } else {
     _signinBtn.innerHTML = _signinDefaultHTML;
     _signinBtn.setAttribute("aria-label",tr("Sign in","Iniciar sesión"));
@@ -2194,6 +2202,7 @@ function applySignedInUI(){
 }
 function refreshSigninDialog(){
   renderSgyStep();
+  if(NATIVE){ refreshNativeProfile(); return; }
   const blurb=document.getElementById("signinBlurb"), gsi=document.getElementById("gsiBtn"), note=document.getElementById("signinNote"), out=document.getElementById("signoutBtn");
   if(signedIn.email){
     if(blurb) blurb.textContent = tr("Signed in as "+signedIn.email+".","Sesión iniciada como "+signedIn.email+".");
@@ -2230,6 +2239,13 @@ function onGoogleCred(resp){
   }catch(e){ /* ignore a bad credential */ }
 }
 function signOut(){
+  if(NATIVE){
+    signedIn.name=""; sgyForget(); _saveSignin();
+    if(window.resetFelipe) window.resetFelipe();
+    applySignedInUI(); refreshSigninDialog(); renderSchoology();
+    const n=document.getElementById("nativeName"); if(n) n.value="";
+    return;
+  }
   signedIn.name=""; signedIn.email=""; signedIn.picture="";
   _clearSignin(); sgyForget();
   if(window.resetFelipe) window.resetFelipe(); // the chat can hold this student's assignments
@@ -2238,6 +2254,11 @@ function signOut(){
   const d=document.getElementById("signinDialog"); if(d && d.open) d.close();
 }
 function initGoogleSignin(){
+  if(NATIVE){
+    // Always "signed in" on the phone: the profile is only an optional first name.
+    if(signedIn.email!==NATIVE_ID){ signedIn.email=NATIVE_ID; signedIn.picture=""; _saveSignin(); }
+    applySignedInUI(); refreshSigninDialog(); return;
+  }
   if(!CONFIG.googleClientId){ refreshSigninDialog(); return; }
   const s = document.createElement("script");
   s.src = "https://accounts.google.com/gsi/client"; s.async = true; s.defer = true;
@@ -2254,6 +2275,32 @@ function initGoogleSignin(){
   s.onerror = failed;
   document.head.appendChild(s);
 }
+/* iOS app: the dialog holds an optional first name (stays on this phone) and the Schoology step. */
+function refreshNativeProfile(){
+  const t=document.getElementById("signinTitle"), blurb=document.getElementById("signinBlurb"), gsi=document.getElementById("gsiBtn"), note=document.getElementById("signinNote"), out=document.getElementById("signoutBtn");
+  if(t) t.textContent = tr("Your name and Schoology","Tu nombre y Schoology");
+  if(blurb) blurb.textContent = tr("Add your first name to see it on Home. It stays on this phone.","Agrega tu nombre para verlo en Inicio. Se queda en este teléfono.");
+  if(note) note.hidden = true;
+  if(out){ out.hidden = !(signedIn.name || sgyConnected()); out.textContent = tr("Clear my info","Borrar mis datos"); }
+  if(gsi){
+    gsi.hidden = false;
+    if(!document.getElementById("nativeName")){
+      gsi.innerHTML = '<div class="field"><label for="nativeName">'+clubEsc(tr("First name","Nombre"))+'</label>'+
+        '<div class="sgypaste"><input type="text" id="nativeName" maxlength="40" autocomplete="given-name" autocapitalize="words" spellcheck="false">'+
+        '<button type="button" class="btn primary" id="nativeNameSave">'+clubEsc(tr("Save","Guardar"))+'</button></div></div>';
+      document.getElementById("nativeNameSave").addEventListener("click", saveNativeName);
+      document.getElementById("nativeName").addEventListener("keydown", function(ev){ if(ev.key==="Enter"){ ev.preventDefault(); saveNativeName(); } });
+    }
+    const i=document.getElementById("nativeName"); if(i && document.activeElement!==i) i.value = signedIn.name||"";
+  }
+}
+function saveNativeName(){
+  const i=document.getElementById("nativeName"); if(!i) return;
+  signedIn.name = i.value.trim().replace(/\s+/g," ").slice(0,40);
+  _saveSignin(); applySignedInUI(); refreshNativeProfile();
+  const csName=document.getElementById("csName"); if(csName && !csName.value) csName.value=signedIn.name;
+  if(window.FHNative) window.FHNative.tap();
+}
 if(_signinBtn) _signinBtn.addEventListener("click", ()=>{ refreshSigninDialog(); document.getElementById("signinDialog").showModal(); });
 (function(){ const out=document.getElementById("signoutBtn"); if(out) out.addEventListener("click", signOut); })();
 /* =====================================================
@@ -2265,7 +2312,7 @@ if(_signinBtn) _signinBtn.addEventListener("click", ()=>{ refreshSigninDialog();
    email, and are cleared on sign-out. A failed refresh keeps the last good list.
 ===================================================== */
 const SGY_KEY = "fh_schoology_v1";
-const SGY_API = "/api/schoology";
+const SGY_API = API_BASE + "/api/schoology";
 const SGY_SETTINGS_URL = "https://fuhsd.schoology.com/settings/account";
 const SGY_HIDE_INVITE = "fh_schoology_invite_hidden";
 const SGY_REFRESH_MS = 10*60*1000;
@@ -2274,7 +2321,7 @@ let sgy = null;            // { email, feed, items, fetchedAt, dead }
 let sgyBusy = false, sgyLastTry = 0, sgyFilter = "all", sgyQuery = "", sgyShowAll = false;
 let sgyStepMsg = { text:"", bad:false };
 
-function isSchoolEmail(e){ return /@(student\.)?fuhsd\.org$/i.test(String(e||"")); }
+function isSchoolEmail(e){ return (NATIVE && e===NATIVE_ID) || /@(student\.)?fuhsd\.org$/i.test(String(e||"")); }
 function sgyConnected(){ return !!(sgy && sgy.feed && signedIn.email && sgy.email === signedIn.email); }
 function sgyLoad(){ try{ const v=JSON.parse(localStorage.getItem(SGY_KEY)||"null"); if(v && typeof v.feed==="string" && v.feed && v.email){ sgy=v; if(!Array.isArray(sgy.items)) sgy.items=[]; sgy.items=sgy.items.filter(function(e){ return e && typeof e.title==="string" && /^\d{4}-\d{2}-\d{2}/.test(e.date); }); } }catch(e){} }
 function sgySave(){ try{ if(sgy) localStorage.setItem(SGY_KEY, JSON.stringify(sgy)); }catch(e){} }
@@ -3404,7 +3451,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
 
   /* ---------- the server: streamed, with a plain JSON fallback ---------- */
   function post(body, signal){
-    return fetch("/api/ask",{ method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body), signal:signal });
+    return fetch(API_BASE + "/api/ask",{ method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body), signal:signal });
   }
   function withTimeout(ms){
     var c = typeof AbortController!=="undefined" ? new AbortController() : null;
@@ -3733,3 +3780,123 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
   }
   form.addEventListener("submit", function(e){ e.preventDefault(); ask(); });
 })();
+
+/* =====================================================
+   iOS app only (NATIVE): reminders and the morning schedule note, as local notifications
+   on the phone. Nothing is sent to a server. window.FHNative comes from ios-app/native/native.js.
+===================================================== */
+const REMIND_KEY = "fh_reminders_v1";   // { id: { at, title } }
+const MORNING_KEY = "fh_morning_note_v1"; // "1" when the morning note is on
+const MORNING_BASE = 2000000000;          // notification ids for morning notes: base + day number
+function remindLoad(){ try{ const v=JSON.parse(localStorage.getItem(REMIND_KEY)||"{}"); return v && typeof v==="object" ? v : {}; }catch(e){ return {}; } }
+function remindSave(v){ try{ localStorage.setItem(REMIND_KEY, JSON.stringify(v)); }catch(e){} }
+// A stable positive 31-bit id for an event (its name and start).
+function remindId(e){ const k=String(e.name)+"|"+(e.when?e.when.toISOString():""); let h=7; for(let i=0;i<k.length;i++){ h=(h*31+k.charCodeAt(i))|0; } return (Math.abs(h)%1999999999)+1; }
+// One hour before it starts; for things that start in the morning (or have no real time),
+// 7:30 AM that day.
+function remindAt(e){
+  const start = e.at || e.when; if(!start) return null;
+  const morning = new Date(start.getFullYear(), start.getMonth(), start.getDate(), 7, 30);
+  const mins = start.getHours()*60+start.getMinutes();
+  return mins < 9*60 ? morning : new Date(Math.max(start.getTime()-3600000, morning.getTime()));
+}
+const BELL_ICO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+function remindBtnHtml(e){
+  const at = remindAt(e); if(!at || at.getTime() < Date.now()+60000) return "";
+  const id = remindId(e), on = !!remindLoad()[id];
+  const when = at.toLocaleString(tr("en-US","es-US"), { weekday:"short", hour:"numeric", minute:"2-digit" });
+  return '<button type="button" class="btn ghost remindbtn" data-remind="'+id+'" aria-pressed="'+on+'" aria-label="'+clubEsc((on?tr("Reminder set for ","Recordatorio para el "):tr("Remind me about ","Recordarme ")) + e.name)+'">'+
+    BELL_ICO+'<span>'+clubEsc(on ? tr("Reminder set, ","Recordatorio, ")+when : tr("Remind me","Recordarme"))+'</span></button>';
+}
+if(NATIVE){
+  document.addEventListener("click", async function(ev){
+    const b = ev.target.closest && ev.target.closest("[data-remind]"); if(!b || !window.FHNative) return;
+    const id = +b.getAttribute("data-remind"), saved = remindLoad();
+    if(saved[id]){
+      delete saved[id]; remindSave(saved); await FHNative.cancel([id]);
+    } else {
+      const e = findRemindEvent(id); if(!e) return;
+      if(!(await FHNative.allowNotifications())){ remindDenied(b); return; }
+      const at = remindAt(e);
+      const timeTxt = [e.time, e.loc].filter(Boolean).join(", ");
+      const ok = await FHNative.schedule([{ id:id, at:at, title:e.name, body: timeTxt ? timeTxt+"." : tr("Coming up today.","Hoy."), extra:{ view: e.sports ? "sports" : "home" } }]);
+      if(!ok) return;
+      saved[id] = { at: at.toISOString(), title: e.name }; remindSave(saved);
+      FHNative.tap("success");
+    }
+    lastEventsHtml = ""; renderEvents();
+    const again = document.querySelector('[data-remind="'+id+'"]'); if(again) again.focus();
+  });
+}
+// The events on the Home list are rebuilt on each render, so a reminder button finds its
+// event again by id from the same list renderEvents uses.
+function findRemindEvent(id){
+  const cands = [].concat(typeof EVENTS!=="undefined"?EVENTS:[], homeSportsItems||[]);
+  for(let i=0;i<cands.length;i++){ if(cands[i] && cands[i].when && remindId(cands[i])===id) return cands[i]; }
+  return null;
+}
+function remindDenied(btn){
+  let n = btn.parentNode.querySelector(".remindnote");
+  if(!n){ n=document.createElement("p"); n.className="note remindnote"; n.setAttribute("role","status"); btn.parentNode.appendChild(n); }
+  n.textContent = tr("Notifications are off for Firebird Hub. You can turn them on in the iPhone Settings app.","Las notificaciones están desactivadas para Firebird Hub. Puedes activarlas en la app Configuración del iPhone.");
+}
+
+/* Morning note: at 7:15 AM on each of the next 14 school days, "Today is a B day. Period 4
+   starts at 8:30." Rebuilt at every launch and return, so schedule changes reach it. */
+function dayScheduleFor(iso){
+  if(!isClassDay(iso)) return null;
+  const wd = isoWeekday(iso), k = SPECIAL_DAYS[iso] || (wd===1?"mon":(wd===2||wd===4)?"a":"b");
+  const s = SCHEDULES[k]; if(!s) return null;
+  const first = s.rows.find(function(r){ return !/staff only/i.test(r[0]); });
+  const label = (k==="a"||k==="b") ? tr(k==="a"?"an A day":"a B day", k==="a"?"día A":"día B") : (k==="mon" ? tr("a regular Monday","un lunes normal") : tr(s.label, SCHED_LABEL_ES[k]||s.label));
+  return { label:label, first:first };
+}
+async function scheduleMorningNotes(){
+  if(!NATIVE || !window.FHNative) return;
+  const pending = await FHNative.pendingIds();
+  const old = pending.filter(function(id){ return id >= MORNING_BASE; });
+  if(old.length) await FHNative.cancel(old);
+  let on = false; try{ on = localStorage.getItem(MORNING_KEY)==="1"; }catch(e){}
+  if(!on) return;
+  const list = []; let iso = todayKeyPST();
+  for(let i=0; i<40 && list.length<14; i++){
+    const d = i===0 ? iso : isoAddDays(iso, i);
+    if(d > SCHOOL_YEAR.last) break;
+    const sch = dayScheduleFor(d); if(!sch || !sch.first) continue;
+    const m = d.split("-");
+    list.push({ id: MORNING_BASE + (+m[0]%10)*1000 + (+m[1])*40 + (+m[2]), at: new Date(+m[0], +m[1]-1, +m[2], 7, 15),
+      title: tr("Today is ","Hoy es ")+sch.label,
+      body: tr(periodName(sch.first[0])+" starts at "+sch.first[1]+".", periodName(sch.first[0])+" empieza a las "+sch.first[1]+"."),
+      extra:{ view:"schedule" } });
+  }
+  await FHNative.schedule(list);
+}
+function renderMorningToggle(){
+  const b = document.getElementById("morningToggle"); if(!b) return;
+  let on = false; try{ on = localStorage.getItem(MORNING_KEY)==="1"; }catch(e){}
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.textContent = on ? tr("On","Activado") : tr("Off","Desactivado");
+}
+if(NATIVE){
+  // The setting row lives only in the app: the website can't send notifications.
+  const panel = document.querySelector(".setpanel");
+  if(panel){
+    const row = document.createElement("div"); row.className = "setrow";
+    row.innerHTML = '<span class="setlabel" id="lblMorning">'+clubEsc(tr("Morning schedule note","Aviso del horario por la mañana"))+'</span>'+
+      '<div class="segbtns"><button type="button" class="segbtn" id="morningToggle" aria-pressed="false" aria-labelledby="lblMorning morningToggle">Off</button></div>'+
+      '<p class="note setnote">'+clubEsc(tr("At 7:15 AM on school days, a notification says which schedule runs today.","A las 7:15 AM en días de clase, una notificación te dice qué horario hay hoy."))+'</p>';
+    panel.appendChild(row);
+    row.querySelector("#morningToggle").addEventListener("click", async function(){
+      let on = false; try{ on = localStorage.getItem(MORNING_KEY)==="1"; }catch(e){}
+      if(!on && !(await FHNative.allowNotifications())){ remindDenied(this); return; }
+      try{ localStorage.setItem(MORNING_KEY, on ? "0" : "1"); }catch(e){}
+      renderMorningToggle(); scheduleMorningNotes();
+    });
+    renderMorningToggle();
+  }
+  // Drop reminders whose time has passed, then refresh the morning notes.
+  (function(){ const v=remindLoad(), now=Date.now(); let ch=false; Object.keys(v).forEach(function(k){ if(!v[k] || Date.parse(v[k].at) < now){ delete v[k]; ch=true; } }); if(ch) remindSave(v); })();
+  scheduleMorningNotes();
+  document.addEventListener("fh:resume", function(){ if(Date.now()-lastLiveRefresh > 60000) refreshLive(); scheduleMorningNotes(); lastEventsHtml=""; renderEvents(); });
+}
+

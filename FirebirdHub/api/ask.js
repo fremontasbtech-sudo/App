@@ -66,7 +66,7 @@ if(!process.env.FELIPE_NO_PREWARM) prewarm();
 // Browsers may call from the app's own domains (or the same deployment, e.g. a preview URL).
 // Requests with no Origin header (same-origin GETs, server-to-server) pass; the limiter
 // below still applies to them, since an Origin check alone can't stop a script.
-const ALLOWED_ORIGINS = ["https://firebirdhub.vercel.app", "https://app-sigma-woad-53.vercel.app"];
+const ALLOWED_ORIGINS = ["https://firebirdhub.vercel.app", "https://app-sigma-woad-53.vercel.app", "capacitor://localhost"]; // last one: the iOS app
 // Per warm instance (each instance counts on its own, so these are speed bumps; the real caps
 // belong in the dashboards: a Vercel Firewall rate-limit rule on /api/ask and a quota cap on
 // the Gemini key):
