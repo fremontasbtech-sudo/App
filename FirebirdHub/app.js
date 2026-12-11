@@ -41,6 +41,12 @@ const FEATURES = { fireBucks: false };
 const NATIVE = !!window.FH_NATIVE;
 const API_BASE = NATIVE ? "https://firebirdhub.vercel.app" : "";
 const NATIVE_ID = "on-device"; // stands in for a Google email in the iOS app
+const SHARE_ICO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+let shareItems = {};
+const REMIND_KEY = "fh_reminders_v1";   // { id: { at, title } }
+const MORNING_KEY = "fh_morning_note_v1"; // "1" when the morning note is on
+const MORNING_BASE = 2000000000;          // notification ids for morning notes: base + day number
+const BELL_ICO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 /* The Events spreadsheet (Spirit Points, Events and Sports tabs) is PRIVATE, so the app
    reads those tabs through the website's proxy, which fetches them via the owner's Apps
@@ -516,7 +522,7 @@ function renderEvents(){
       '<div class="body"><h3>'+clubEsc(e.name)+'</h3>'+
       (meta?'<p class="meta">'+meta+'</p>':"")+
       (e.desc?'<p>'+clubEsc(e.desc)+'</p>':"")+
-      tags+(e.offday?'':eventPhotos(e,now))+(NATIVE && !e.offday ? remindBtnHtml(e) : '')+'</div></article>';
+      tags+(e.offday?'':eventPhotos(e,now))+(NATIVE && !e.offday ? nativeActions(e) : '')+'</div></article>';
   }).join("");
   if(html === lastEventsHtml) return; // nothing changed: don't replay the card animation
   lastEventsHtml = html;
@@ -1057,7 +1063,7 @@ function renderSports(){
       '<div class="body"><h4 class="tkh">'+(bell?clubEsc(bellGameName(g)):(clubEsc(g.sport||"")+(g.level?(' &middot; '+clubEsc(g.level)):"")))+'</h4>'+
       (vs?('<p class="meta">'+vs+'</p>'):"")+
       (line2?('<p>'+line2+'</p>'):"")+
-      tags.join(" ")+'</div></article>';
+      tags.join(" ")+(NATIVE && !isResult ? nativeActions(gameRemindItem(g)) : '')+'</div></article>';
   }
   const sechead = function(id, text){ return '<h3 class="subhead" id="'+id+'">'+text+'</h3>'; };
   const byDateLevel = function(a,b){ return String(a.date).localeCompare(String(b.date)) || levelRank(a.level)-levelRank(b.level) || sportTimeMin(a.time)-sportTimeMin(b.time); };
@@ -3170,6 +3176,10 @@ var I18N_EN_ES = {
   "Find ASB":"Encuentra a ASB","for photos, FTV, resources, and store links":"para fotos, FTV, recursos y enlaces de la tienda",
   "ASB Leadership · Fremont High School, Sunnyvale (FUHSD)":"Liderazgo de ASB · Fremont High School, Sunnyvale (FUHSD)",
   "About this app":"Acerca de esta app",
+  "Privacy policy":"Política de privacidad",
+  "Contact ASB":"Contactar a ASB",
+  "Weather data by":"Datos del clima de",
+  "In this app, Ask Felipe answers only from the school's own information: the bell schedule, school days, events, games, clubs, spirit points and announcements. It doesn't use AI. Questions it can't answer on your phone go to the ASB server, which reads the same school information and doesn't keep your messages. Please don't share private information with Felipe.":"En esta app, Pregúntale a Felipe responde solo con la información de la escuela: el horario de timbres, los días de clase, los eventos, los partidos, los clubes, los puntos de espíritu y los anuncios. No usa IA. Las preguntas que no puede responder en tu teléfono van al servidor de ASB, que lee la misma información de la escuela y no guarda tus mensajes. Por favor, no compartas información privada con Felipe.",
   "Motion mode: Off":"Modo movimiento: Apagado","Motion mode: On":"Modo movimiento: Encendido",
   "Motion mode swaps the card layout for scroll animations and a swipeable events row. Off keeps the classic look.":"El modo movimiento cambia el diseño de tarjetas por animaciones de desplazamiento y una fila de eventos deslizable. Apagado mantiene el estilo clásico.",
   "Ask Felipe":"Pregúntale a Felipe","Hi! Ask me about your schedule, events, clubs, sports, or your classes and assignments.":"¡Hola! Pregúntame sobre tu horario, eventos, clubes, deportes, o tus clases y tareas.",
@@ -3731,6 +3741,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     var history=hist.slice(-HIST_TURNS);
     // v:2 = this app shows the "fuller answers are back soon" note itself (once per visit).
     var body={ question:q, history:history, lang:lang, v:2 };
+    if(NATIVE) body.ai = false;   // the iPhone app: answers from the school's data only, no AI
     if(cid) body.client = cid;
     if(c && c.needsAssignments && sgyOn()){
       var items = Core.pickAssignments(c.resolved || q, sgy.items);
@@ -3785,9 +3796,8 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
    iOS app only (NATIVE): reminders and the morning schedule note, as local notifications
    on the phone. Nothing is sent to a server. window.FHNative comes from ios-app/native/native.js.
 ===================================================== */
-const REMIND_KEY = "fh_reminders_v1";   // { id: { at, title } }
-const MORNING_KEY = "fh_morning_note_v1"; // "1" when the morning note is on
-const MORNING_BASE = 2000000000;          // notification ids for morning notes: base + day number
+// The About panel's Felipe notice, for the iOS app (no AI there).
+if(NATIVE){ const fn=document.getElementById("felipeNotice"); if(fn) fn.textContent="In this app, Ask Felipe answers only from the school's own information: the bell schedule, school days, events, games, clubs, spirit points and announcements. It doesn't use AI. Questions it can't answer on your phone go to the ASB server, which reads the same school information and doesn't keep your messages. Please don't share private information with Felipe."; }
 function remindLoad(){ try{ const v=JSON.parse(localStorage.getItem(REMIND_KEY)||"{}"); return v && typeof v==="object" ? v : {}; }catch(e){ return {}; } }
 function remindSave(v){ try{ localStorage.setItem(REMIND_KEY, JSON.stringify(v)); }catch(e){} }
 // A stable positive 31-bit id for an event (its name and start).
@@ -3800,7 +3810,6 @@ function remindAt(e){
   const mins = start.getHours()*60+start.getMinutes();
   return mins < 9*60 ? morning : new Date(Math.max(start.getTime()-3600000, morning.getTime()));
 }
-const BELL_ICO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 function remindBtnHtml(e){
   const at = remindAt(e); if(!at || at.getTime() < Date.now()+60000) return "";
   const id = remindId(e), on = !!remindLoad()[id];
@@ -3808,7 +3817,32 @@ function remindBtnHtml(e){
   return '<button type="button" class="btn ghost remindbtn" data-remind="'+id+'" aria-pressed="'+on+'" aria-label="'+clubEsc((on?tr("Reminder set for ","Recordatorio para el "):tr("Remind me about ","Recordarme ")) + e.name)+'">'+
     BELL_ICO+'<span>'+clubEsc(on ? tr("Reminder set, ","Recordatorio, ")+when : tr("Remind me","Recordarme"))+'</span></button>';
 }
+// A Sports-tab game as a reminder item: the same name, day and start as its Home ticket, so
+// both buttons share one reminder.
+function gameRemindItem(g){
+  const m=String(g.date||"").match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if(!m) return null;
+  const t = sportTimeMin(g.time), bell = isBellGame(g);
+  return { name: bell ? bellGameName(g) : gameName(g), when:new Date(+m[1],+m[2]-1,+m[3],8,0), time:g.time, loc:g.location, sports:true,
+    at:new Date(+m[1],+m[2]-1,+m[3], t<9999?Math.floor(t/60):8, t<9999?t%60:0) };
+}
+function shareBtnHtml(e){
+  const id = "s"+remindId(e); shareItems[id] = e;
+  return '<button type="button" class="btn ghost remindbtn" data-share="'+id+'" aria-label="'+clubEsc(tr("Share ","Compartir ")+e.name)+'">'+SHARE_ICO+'<span>'+tr("Share","Compartir")+'</span></button>';
+}
+function nativeActions(e){
+  if(!e) return "";
+  return '<div class="nativeacts">'+remindBtnHtml(e)+shareBtnHtml(e)+'</div>';
+}
+function shareText(e){
+  const d = (e.at||e.when).toLocaleDateString(tr("en-US","es-US"), { weekday:"long", month:"long", day:"numeric" });
+  return [e.name, [d, e.time, e.loc].filter(Boolean).join(", ")].join("\n");
+}
 if(NATIVE){
+  document.addEventListener("click", function(ev){
+    const b = ev.target.closest && ev.target.closest("[data-share]"); if(!b || !window.FHNative) return;
+    const e = shareItems[b.getAttribute("data-share")]; if(!e) return;
+    FHNative.share({ title:e.name, text:shareText(e)+"\n", url:"https://www.fremontasb.org/events" });
+  });
   document.addEventListener("click", async function(ev){
     const b = ev.target.closest && ev.target.closest("[data-remind]"); if(!b || !window.FHNative) return;
     const id = +b.getAttribute("data-remind"), saved = remindLoad();
@@ -3825,13 +3859,14 @@ if(NATIVE){
       FHNative.tap("success");
     }
     lastEventsHtml = ""; renderEvents();
+    if(typeof renderSports==="function" && document.querySelector("#sportsBody [data-remind]")) renderSports();
     const again = document.querySelector('[data-remind="'+id+'"]'); if(again) again.focus();
   });
 }
 // The events on the Home list are rebuilt on each render, so a reminder button finds its
 // event again by id from the same list renderEvents uses.
 function findRemindEvent(id){
-  const cands = [].concat(typeof EVENTS!=="undefined"?EVENTS:[], homeSportsItems||[]);
+  const cands = [].concat(typeof EVENTS!=="undefined"?EVENTS:[], homeSportsItems||[], (sportsGames||[]).map(gameRemindItem).filter(Boolean));
   for(let i=0;i<cands.length;i++){ if(cands[i] && cands[i].when && remindId(cands[i])===id) return cands[i]; }
   return null;
 }
@@ -3882,7 +3917,7 @@ if(NATIVE){
   const panel = document.querySelector(".setpanel");
   if(panel){
     const row = document.createElement("div"); row.className = "setrow";
-    row.innerHTML = '<span class="setlabel" id="lblMorning">'+clubEsc(tr("Morning schedule note","Aviso del horario por la mañana"))+'</span>'+
+    row.innerHTML = '<span class="setlabel" id="lblMorning">'+clubEsc(tr("Morning note","Aviso matutino"))+'</span>'+
       '<div class="segbtns"><button type="button" class="segbtn" id="morningToggle" aria-pressed="false" aria-labelledby="lblMorning morningToggle">Off</button></div>'+
       '<p class="note setnote">'+clubEsc(tr("At 7:15 AM on school days, a notification says which schedule runs today.","A las 7:15 AM en días de clase, una notificación te dice qué horario hay hoy."))+'</p>';
     panel.appendChild(row);

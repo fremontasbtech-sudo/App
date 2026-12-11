@@ -96,6 +96,7 @@ const MSG = {
     empty: "I couldn't answer that one. Try asking about the bell schedule, clubs, events or sports.",
     error: "Felipe is having a moment. Please try again in a bit, or check the Schedule, Clubs and Sports tabs.",
     // For wellbeing questions, when Gemini can't answer: never a dead end.
+    appOnly: "I answer from the school's own information: the bell schedule, school days, events, games, clubs, spirit points and announcements. Try asking me about one of those.",
     support: "I'm sorry you're dealing with this, and I'm glad you asked. The school counselors are a great person to talk to, and a trusted adult can help too. If things ever feel like too much, you can call or text 988 any time."
   },
   es: {
@@ -103,6 +104,7 @@ const MSG = {
     busy: "Felipe necesita un breve descanso. Espera un minuto y vuelve a preguntar, o mientras tanto revisa las pestañas Horario, Clubes y Deportes.",
     empty: "No pude responder esa pregunta. Intenta preguntar sobre el horario de campanas, los clubes, los eventos o los deportes.",
     error: "Felipe tiene un pequeño problema en este momento. Inténtalo de nuevo en un rato, o revisa las pestañas Horario, Clubes y Deportes.",
+    appOnly: "Respondo con la información de la escuela: el horario de timbres, los días de clase, los eventos, los partidos, los clubes, los puntos de espíritu y los anuncios. Pregúntame sobre alguno de esos temas.",
     support: "Siento que estés pasando por esto, y me alegra que preguntes. Los consejeros de la escuela son muy buenas personas para hablar, y un adulto de confianza también puede ayudarte. Si alguna vez sientes que es demasiado, puedes llamar o enviar un mensaje de texto al 988 en cualquier momento."
   }
 };
@@ -216,6 +218,9 @@ export default async function handler(req, res){
   let lang = cleanLang(body.lang);
   const cid = cleanClientId(body.client);
   const v2 = Number(body.v) >= 2;   // the client shows the "back soon" note itself
+  // The iOS app asks with ai:false: answers come only from the school's data, never from an
+  // AI provider (Gemini's terms don't allow apps used by students under 18).
+  const dataOnly = body.ai === false;
   const turns = cleanTurns(body.history);
   const ctxIn = body.context && typeof body.context === "object" && !Array.isArray(body.context) ? body.context : {};
   const assignments = cleanAssignments(ctxIn.assignments);
@@ -275,7 +280,7 @@ export default async function handler(req, res){
     };
 
     // Answers made without AI (every provider out of quota or failing, or the day's budget used).
-    const fromData = ()=> dataAnswer({ intent:cls.intent, text:topicText, lang, sections, data:live.data, now, assignments, note: !v2 });
+    const fromData = ()=> dataAnswer({ intent:cls.intent, text:topicText, lang, sections, data:live.data, now, assignments, note: dataOnly ? false : !v2 });
     const replyData = async why=>{
       if(!wellbeing) await fillMissing(live.data, sections, 5000);
       dbg("x-felipe-prompt-chars", "0");
@@ -283,18 +288,26 @@ export default async function handler(req, res){
       const d = fromData();
       if(d && d.kind === "data"){
         dbg("x-felipe-answered-by", "data"); dbg("x-felipe-data-why", why);
-        const extra = { source:"data", ...(v2 ? { note: BACK_SOON[lang] } : {}), ...(d.next && d.next.length ? { next: d.next } : {}) };
+        const extra = { source:"data", ...(v2 && !dataOnly ? { note: BACK_SOON[lang] } : {}), ...(d.next && d.next.length ? { next: d.next } : {}) };
         if(stream){ sendSSE({ t:"delta", text:d.text }); sendSSE({ t:"done", route:"llm", ...extra }); res.end(); }
         else sendJson(res, 200, { answer:d.text, route:"llm", ...extra });
         return;
       }
       // No AI set up at all: the old "not set up yet" note; otherwise "please try again later".
       // A blocked answer gets the plain "couldn't answer that one", never "try again later".
+      if(why === "app"){
+        dbg("x-felipe-answered-by", "data");
+        if(stream){ sendSSE({ t:"delta", text:msg.appOnly }); sendSSE({ t:"done", route:"llm", source:"data" }); res.end(); }
+        else sendJson(res, 200, { answer:msg.appOnly, route:"llm", source:"data" });
+        return;
+      }
       const text = why === "none" ? msg.noKey : why === "blocked" ? msg.empty : (d ? d.text : msg.error);
       dbg("x-felipe-answered-by", "fallback");
       if(stream){ sendSSE({ t:"error", text }); sendSSE({ t:"done" }); res.end(); }
       else sendJson(res, 200, { answer:text, fallback:true });
     };
+
+    if(dataOnly){ await replyData("app"); return; }
 
     // 3b. A kept answer.
     const replyCached = hit=>{

@@ -86,8 +86,17 @@
 
   function ready(){
     var SB = P().StatusBar;
-    if(SB){ quiet(SB.setStyle({ style: "DARK" }) // light text on the cardinal header); }
-    var SS = P().SplashScreen; if(SS) quiet(SS.hide());
+    // "DARK" means light text, for the cardinal header.
+    if(SB){ quiet(SB.setStyle({ style: "DARK" })); }
+    // The splash stays until the app has painted (or 7 s at most), so there is no blank page.
+    var SS = P().SplashScreen, hidden = false;
+    function hideSplash(){ if(hidden || !SS) return; hidden = true; quiet(SS.hide({ fadeOutDuration: 200 })); }
+    // Hide once the page's own content has painted (DOM ready plus two frames); remote images
+    // and feeds keep loading behind it. 7 s at most.
+    function afterPaint(){ requestAnimationFrame(function(){ requestAnimationFrame(hideSplash); }); }
+    if(document.readyState !== "loading") afterPaint();
+    else document.addEventListener("DOMContentLoaded", afterPaint);
+    setTimeout(hideSplash, 7000);
     var A = P().App;
     if(A && A.addListener){
       // Coming back to the app refreshes live data (app.js listens for visibilitychange and this).
