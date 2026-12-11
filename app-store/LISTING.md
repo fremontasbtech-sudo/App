@@ -1,14 +1,14 @@
 # Firebird Hub: App Store Connect listing (iOS v1)
 
-Written 2026-12-11 from the code in `Not on Drive/App/FirebirdHub` (index.html, app.js, vision.js, api/*.js) and the website Privacy page (`fremontasb-site/src/pages/Privacy.jsx`, last changed in 74cf477, live at https://www.fremontasb.org/privacy). Every field below is ready to paste; character counts were checked with a script. Items marked **Decide** need Abir or the account holder. Edited in a review pass on 2026-12-11 09:40 PT against App commit ff8a2ca; CRITIC.md lists every change and what is still uncertain.
+Written 2026-12-11 from the code in `Not on Drive/App/FirebirdHub` (index.html, app.js, vision.js, api/*.js) and the website Privacy page (`fremontasb-site/src/pages/Privacy.jsx`, last changed in 74cf477, live at https://www.fremontasb.org/privacy). Every field below is ready to paste; character counts were checked with a script. Items marked **Decide** need Abir or the account holder. Edited in a review pass on 2026-12-11 09:40 PT against App commit ff8a2ca; CRITIC.md lists every change and what is still uncertain. **Updated 2026-12-11 10:05 PT for the build that ships: App 1efb379, website 2d2b6bc. Everything a developer can do is done; what is left is in SUBMIT-STEPS.md.**
 
 ---
 
 ## 0. Read first: 4 things that can block approval
 
 1. **Who publishes the app.** The Apple Developer Program needs an adult (18 or older) with legal authority, and App Review rejects apps that use an organization's name and logo when an unrelated individual publishes them (guideline 5.2.1, and 4.1). **FUHSD already has an Apple developer account:** "Fremont Union High School District" publishes the "Lynbrook High School" app (https://apps.apple.com/us/app/lynbrook-high-school/id1530326385, seller id 1444934578, updated 2026-10-05). Best path: ask the ASB advisor to ask FUHSD to publish Firebird Hub under that account, with the advisor as App Manager. Whether Abir (under 18) can be added as a user in App Store Connect is not clear from Apple's pages; ask Apple Developer Support or the district before planning on it, and otherwise the advisor uploads the builds. Fallback: an adult (the advisor or a parent) enrolls as an individual, pays USD 99 a year (fee waivers are only for organizations), appears as the seller under their own legal name, and attaches a signed letter from the principal allowing the app to use the Fremont name and Firebird logo (REVIEW-RISKS.md section 1).
-2. **Ask Felipe and Gemini's age rule.** The Gemini API Additional Terms (checked 2026-12-11 at https://ai.google.dev/gemini-api/terms) say the API must not be used in an app "directed towards or is likely to be accessed by individuals under the age of 18", and on the unpaid tier Google may use prompts to improve its products and human reviewers may read them. Firebird Hub is for high school students, so the AI part of Felipe breaks those terms (HANDOFF item 21d). The age rule applies on the paid tier too, so a paid key does not fix it. Recommended for iOS v1: ship Felipe in **data-only mode** (on-phone answers plus the server's answers made from the data, with no Gemini call) until the district approves an AI provider whose terms allow student use. Data-only mode is not built yet: `api/ask.js` has no switch for it, and turning Gemini off for everyone would also change the website, so the iOS app needs to send a flag (or call a separate endpoint) that the server honors. Both privacy-label versions are in section 9.
-3. **Consent before AI (guideline 5.1.2(i)).** If any Felipe question still goes to Gemini, the app must say so and get a clear "OK" before the first question is sent (a one-time sheet: "Some questions are sent to Google's Gemini AI to write an answer. Don't type private information." with Continue and Not now). The small hint in More is not enough.
+2. **Ask Felipe and Gemini's age rule.** The Gemini API Additional Terms (checked 2026-12-11 at https://ai.google.dev/gemini-api/terms) say the API must not be used in an app "directed towards or is likely to be accessed by individuals under the age of 18", and on the unpaid tier Google may use prompts to improve its products and human reviewers may read them. Firebird Hub is for high school students, so the AI part of Felipe breaks those terms (HANDOFF item 21d). The age rule applies on the paid tier too, so a paid key does not fix it. Recommended for iOS v1: ship Felipe in **data-only mode** (on-phone answers plus the server's answers made from the data, with no Gemini call) until the district approves an AI provider whose terms allow student use. **Done (App 8b75848 and 1efb379):** the iOS app sends `ai:false`, and `api/ask.js` then answers only from the school data, never calls Gemini, never caches the answer and gets no app id, so nothing is counted or kept. The website's Felipe is unchanged. The label to enter is the first table in section 9.
+3. **Consent before AI (guideline 5.1.2(i)).** Not needed for v1, since the iOS app sends nothing to an AI. If a later version sends any Felipe question still goes to Gemini, the app must say so and get a clear "OK" before the first question is sent (a one-time sheet: "Some questions are sent to Google's Gemini AI to write an answer. Don't type private information." with Continue and Not now). The small hint in More is not enough.
 4. **Minimum functionality (guideline 4.2).** A web app in a wrapper is the most common rejection. The native pieces must be real and easy to find in review: game and event reminders and class-ending alerts (local notifications), haptics, the share sheet, offline data, and no browser-looking UI (no address bar, no "Add to Home Screen" text, links open in Safari or an in-app Safari sheet).
 
 ### Build checks before upload
@@ -22,15 +22,17 @@ Done:
 - `ios-app/build-www.mjs` copies only the app files (no `api/`, `teacher.html` or marker files).
 - Notification permission is asked only when the student taps "Remind me" or turns on the morning note.
 
-Still to do:
-- **Fix `ios-app/native/native.js` line 89.** The comment `// light text on the cardinal header` sits inside the parentheses, so `node --check` fails with "missing ) after argument list". The whole bridge then never runs: `window.FH_NATIVE` stays unset, so the app behaves like the website (relative `/api` URLs that fail, Google sign-in offered, no reminders, links open inside the web view). Move the comment to the end of the line, run `node --check native/native.js`, then `npm run sync`.
-- Felipe data-only mode (section 0, item 2), and the in-app notice at `index.html` line 481 rewritten to match.
-- Add a Privacy link in More that opens https://www.fremontasb.org/privacy (Apple requires the policy to be reachable inside the app). There is none today.
-- Bundle the fonts (Barlow Condensed, Atkinson Hyperlegible) instead of loading `fonts.googleapis.com`, so the app sends nothing to Google just by opening and looks right offline.
-- `vision.js` still imports Transformers.js from `cdn.jsdelivr.net`. It never runs in v1 (the Spirit Wear form is hidden while `CONFIG.apiUrl` is empty), but bundle the library or leave `vision.js` out of `www/` so no dormant remote-code path ships.
-- Add an Open-Meteo credit ("Weather: Open-Meteo.com") near the weather line or in More; its free API asks for attribution.
-- Add `PrivacyInfo.xcprivacy` to the App target: `NSPrivacyTracking` false, no tracking domains, the collected data types from section 9. Capacitor and its plugins ship their own manifests; check the upload for any required-reason API warning.
-- Build the features the description and review notes name, or cut them from the copy: the share button (`FHNative.share` exists but nothing calls it) and, if wanted, class-ending alerts and reminder buttons in the Sports tab.
+Also done since then (App 8b75848, ab74cc5, 1efb379; website 127e63d, 59995a2, 2d2b6bc):
+- `native.js` syntax error fixed; `build-www.mjs` now runs `node --check` on every script and stops the build on an error.
+- Felipe data-only mode on iOS; the in-app notice, placeholder and suggestion chips no longer mention AI or homework.
+- Privacy and Contact links in More; Open-Meteo credit by the weather line.
+- Fonts bundled (`ios-app/native/fonts`); the build fails if a Google Fonts link is left.
+- `vision.js` is left out of the iOS bundle (Spirit Wear is off), and the build fails if any script loads code from the internet (guideline 2.5.2).
+- `PrivacyInfo.xcprivacy` in the App target (no tracking, no tracking domains).
+- Share and Remind me on Sports cards and Home cards, reminder ids shared between both, haptics, offline copies of all live data.
+- Website Privacy and Download App pages describe the iPhone app (section 13 done).
+- Unsigned Release build for real iPhones succeeds (`xcodebuild -configuration Release`, 2026-12-11 10:00 PT) and contains the privacy manifest and only the app files.
+- `ios-app/release.sh <TEAM_ID>` archives, signs and uploads in one command once an Apple account is signed in to Xcode.
 
 ---
 
@@ -69,7 +71,7 @@ BELL SCHEDULES
 The Schedule tab has the Monday, A day and B day schedules, plus special weeks like finals. The live clock follows the official 2026-27 FHS bell schedule and knows which days swap. Turn on the morning schedule note in Settings, and your phone tells you at 7:15 AM on each school day which schedule runs and when your first class starts.
 
 SPORTS
-See upcoming Firebird games, meets and matches for the teams in season, with home or away, the level, and the score once a game is over. Featured games and senior nights are marked, so you can plan to come out and cheer. Tap Remind me on a game or event on the Home screen, and your phone will let you know before it starts.
+See upcoming Firebird games, meets and matches for the teams in season, with home or away, the level, and the score once a game is over. Featured games and senior nights are marked, so you can plan to come out and cheer. Tap Remind me on any game or event, and your phone will let you know before it starts, or tap Share to send it to a friend.
 
 SPIRIT POINTS
 Follow the class spirit points standings and watch the race on a chart. The How points work section explains how classes earn points at rallies and spirit events.
@@ -96,7 +98,7 @@ Firebird Hub is built by the ASB Tech Commission at Fremont High School, part of
 
 Questions or ideas? Email fremonthighschoolasb@gmail.com. Go Firebirds!
 ```
-2,858 characters (checked with a script on 2026-12-11). It names only what ff8a2ca has: Remind me on Home cards and the morning schedule note. If class-ending alerts, Sports-tab reminders or a share button are built before upload, add a sentence for each; never list a feature that isn't in the build. If Felipe ships in data-only mode, the Felipe paragraph above is still true.
+2,858 characters (checked with a script on 2026-12-11). It names only what the build has (checked against App 1efb379): Remind me and Share on Home and Sports cards, the morning schedule note, data-only Felipe. Never list a feature that isn't in the build.
 
 ## 5. Keywords (100 max, comma separated, no spaces)
 
@@ -115,8 +117,8 @@ fhs,sunnyvale,fuhsd,bell schedule,high school,spirit points,clubs,sports,events,
 | Field | URL | Notes |
 |---|---|---|
 | Support URL | https://www.fremontasb.org/contact | Route exists in `src/App.jsx`; page shows the contact form, the ASB email and the school address. |
-| Marketing URL | https://www.fremontasb.org/download-app | Route exists. **Its copy must change first** (section 11): it says the app is "for things you need to sign in for" and lists club form submissions, which the iOS app doesn't have. Putting the App Store link on it is a launch step; do it only on Abir's go. |
-| Privacy Policy URL | https://www.fremontasb.org/privacy | Route exists. Update it first (section 10); the current page describes Google sign-in and doesn't mention the app's Schoology link, reminders or weather. |
+| Marketing URL | https://www.fremontasb.org/download-app | Route exists. Copy updated for the iOS app on 2026-12-11 (website 59995a2). Putting the App Store link on it is a launch step; do it only on Abir's go. |
+| Privacy Policy URL | https://www.fremontasb.org/privacy | Route exists. Covers the iPhone app since 2026-12-11 (website 59995a2, 2d2b6bc): no AI, no sign-in, no tracking, Schoology, weather, reminders, slides. |
 
 The site is a single-page app, so every path answers 200; the routes were checked in the router, not by status code.
 
@@ -132,6 +134,17 @@ The site is a single-page app, so every path answers 200; the routes were checke
 ## 9. App Privacy ("nutrition label")
 
 Apple counts data as "collected" when it leaves the phone and is kept longer than needed to answer the request in real time, by ASB or by a service ASB uses. Tracking means linking it with other companies' data for ads or sharing with data brokers. **Firebird Hub does no tracking.** There are no ads, no analytics, no crash reporting SDK, no push server and no account.
+
+### Enter this for iOS v1 (final, checked against App 1efb379)
+
+| Apple data type | Collected? | Linked to identity? | Tracking? | Purposes | Why |
+|---|---|---|---|---|---|
+| Contact Info: Name | Yes | Yes | No | App Functionality | Tell ASB anything; ASB replies to the message. |
+| Contact Info: Email Address | Yes | Yes | No | App Functionality | Same form; used only to reply. |
+| User Content: Customer Support | Yes | Yes | No | App Functionality | The message text in Tell ASB anything. |
+| Everything else | No | | | | Felipe questions reach `/api/ask` only to be answered from school data and are not kept, cached, counted or sent to any AI (`ai:false`, no app id). The Schoology link is used in real time only. Weather uses fixed school coordinates. Reminders are local. |
+
+Apple will show: "Data Linked to You: Contact Info, User Content." No "Data Not Linked to You", no "Data Used to Track You". The two tables further down are the older drafts for a build that calls Gemini; ignore them for v1.
 
 ### What leaves the phone, by feature (from the code)
 
@@ -216,10 +229,10 @@ No sign-in or account is needed. Every feature works right after opening the app
 How to see each feature:
 1. Home: today's date, the current period, a countdown to the next item and the upcoming events list. Tap "Remind me" on an event or game in that list to see the notification permission request; the app then schedules a local notification for that event. (No-school days have no Remind me button.)
 2. Schedule (bottom bar): the live bell schedule. Tap Today, Mon, A day, B day or Special to see the other schedules. Note: school is on break Dec 21 to Jan 1, and on weekends and breaks the Today view says there are no classes; tap A day to see a normal day.
-3. Sports: upcoming games, meets and matches, with featured games and senior nights marked.
+3. Sports: upcoming games, meets and matches, with featured games and senior nights marked. Each card has Remind me (local notification) and Share (the iOS share sheet).
 4. Spirit: class standings; tap "Show chart" for the animated standings.
 5. Clubs: search the club list, or tap the gold "Find your club" button for a 4-question quiz.
-6. Ask Felipe: the round Felipe button in the corner. Try "What period is it?", "When is the next home game?" or "Which clubs meet on Tuesday?" Felipe only answers school topics. In this version it answers from the school's own data on the phone and on our server, and it doesn't send questions to any outside AI service. [Keep that sentence only if data-only mode ships; otherwise name the AI service and describe the consent screen.] If someone mentions self-harm, abuse or danger, it replies only with a short safety message pointing to a trusted adult, the school counselors, 988 and the Crisis Text Line.
+6. Ask Felipe: the round Felipe button in the corner. Try "What period is it?", "When is the next home game?" or "Which clubs meet on Tuesday?" Felipe only answers school topics. It doesn't use AI: it answers from the school's own data on the phone and on our server, it doesn't send questions to any outside AI service, and the server doesn't keep them. If someone mentions self-harm, abuse or danger, it replies only with a short safety message pointing to a trusted adult, the school counselors, 988 and the Crisis Text Line.
 7. Schoology (optional): students can paste their personal Schoology calendar (iCal) link to see their assignments. It needs a real FUHSD Schoology account, so we attached a screen recording of this flow. The link is used only to fetch the student's own calendar and is kept only on the phone.
 8. More: "Tell ASB anything" sends a private message to ASB (name, email, message). Settings has Spanish, text size and the Morning schedule note (a local notification at 7:15 AM on school days saying which schedule runs). Privacy opens our privacy policy.
 9. Your name and Schoology: the person button at the top. A first name typed there stays on the phone; "Clear my info" removes it and the Schoology link.
@@ -241,22 +254,26 @@ Required size: **6.9-inch iPhone, 1320 x 2868 portrait** (PNG or JPEG, no transp
 
 How to take them: iPhone 17 Pro Max simulator (or another 6.9-inch model), app in English, the device clock set to a regular A day morning during school (for example a Tuesday in January 2027 at 9:40 AM), status bar cleaned with `xcrun simctl status_bar booted override --time 9:41 --batteryLevel 100 --cellularBars 4`. Use "Welcome, Firebird" (no real student name), no real Schoology data (use a test feed or a staged list), and no student faces. Captions go in a band above the phone screen, in the app's own style: paper background `#FBF6EC`, ink text `#271510`, Barlow Condensed, cardinal accent `#8F1106`, square corners, no gradients.
 
-| # | Screen | What is visible | Caption |
-|---|---|---|---|
-| 1 | Home | Date and "Welcome, Firebird", Sunnyvale weather, "Now: Period 2" chip, next-up countdown, 3 to 5 upcoming events, one with "Reminder set" | See the current period and set reminders for what's next. |
-| 2 | Schedule | A day selected, live period highlighted, bell times | Every Fremont bell schedule, special weeks included. |
-| 3 | Sports | Up next list with a Featured game and a Senior Night card | Find Firebird games, meets and matches. |
-| 4 | Spirit | 4-class standings strip and the chart open | Follow the class spirit points race. |
-| 5 | Clubs | Search box, category strip, club rows, gold Find your club button | Search more than 70 clubs, or take a short quiz. |
-| 6 | Ask Felipe | Panel open with "When is the next home game?" and Felipe's short answer, 2 follow-up chips | Ask Felipe about bells, games and events. |
-| 7 | Schedule, Assignments pane | Staged Schoology items grouped by day with type chips | Add your Schoology calendar to see what's due. |
-| 8 | More | Settings with Spanish and the Morning schedule note on, Tell ASB anything form below | Get a morning note on school days, in English or Spanish. |
+**Done 2026-12-11:** 8 finished screenshots, 1320 x 2868, in `app-store/screenshots/` (upload in this order; `raw/` holds the plain simulator captures, `All 8 screenshots, preview.jpg` is a contact sheet, don't upload it). Taken on the iPhone 18 Pro Max simulator, status bar 9:41, Friday Dec 11 data, "Welcome, Firebird", no student names, faces or Schoology data.
+
+| # | File | Screen |
+|---|---|---|
+| 1 | 01 Your school day at a glance.png | Home: date, weather, next up, morning announcements |
+| 2 | 02 Never miss a game.png | Home: upcoming events with one reminder set, Share |
+| 3 | 03 Know when the bell rings.png | Schedule: live countdown and today's bells |
+| 4 | 04 Every Firebird game.png | Sports: Up next with Remind me and Share |
+| 5 | 05 See which class is winning.png | Spirit: standings and chart |
+| 6 | 06 Find your club.png | Clubs: search, categories, Find your club |
+| 7 | 07 Ask Felipe.png | Ask Felipe answering "When is the next home game?" |
+| 8 | 08 English or Spanish.png | Settings and Tell ASB anything |
+
+The compositor is a scratch script; to redo a shot, capture with `xcrun simctl io <UDID> screenshot` and rebuild in the same style (paper `#FBF6EC`, Barlow Condensed 700 headline, Atkinson subline, ink frame with hard shadow).
 
 Shots 1 to 3 matter most: they are the ones shown in search results. Optional: a 15 to 30 second app preview video at 886 x 1920 showing Home, Schedule and a reminder notification arriving.
 
 ---
 
-## 13. Privacy page lines that must change for the iOS app
+## 13. Privacy page lines that must change for the iOS app (done 2026-12-11, website 59995a2 and 2d2b6bc)
 
 Source: `Not on Drive/Website/fremontasb-site/src/pages/Privacy.jsx`. Make these before submitting, since App Review reads the policy.
 

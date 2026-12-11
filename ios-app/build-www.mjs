@@ -1,6 +1,6 @@
 // Copies the live web app (../FirebirdHub) into www/ for the iOS build.
 // Leaves out server code (api/), the review overlay (marker) and the staff page.
-import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ for (const f of [join(here, "native", "native.js"), join(src, "app.js"), join(sr
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const SKIP = new Set(["api", "marker", "teacher.html", "HANDOFF.md", "README.md", "package.json", "package-lock.json", "vercel.json", "node_modules", ".vercel"]);
-for (const name of ["index.html", "app.js", "styles.css", "qr.js", "vision.js", "felipe-core.js", "club-match.js", "manifest.webmanifest", "assets"]) {
+for (const name of ["index.html", "app.js", "styles.css", "qr.js", "felipe-core.js", "club-match.js", "manifest.webmanifest", "assets"]) {
   if (SKIP.has(name)) continue;
   cpSync(join(src, name), join(out, name), { recursive: true });
 }
@@ -33,5 +33,15 @@ html = html.replace(/<link rel="preconnect" href="https:\/\/fonts\.g[^>]*>\n?/g,
   .replace(/<link href="https:\/\/fonts\.googleapis\.com[^>]*>\n?/, '<link rel="stylesheet" href="fonts/fonts.css">\n')
   .replace(/<noscript><link href="https:\/\/fonts\.googleapis\.com[^<]*<\/noscript>\n?/, "");
 if (/fonts\.googleapis/.test(html)) throw new Error("Google Fonts link still in index.html");
+// vision.js (Spirit Fit Check) imports Transformers.js from a CDN. Spirit Wear is off in v1 and App
+// Review does not allow code downloaded at run time (2.5.2), so the app ships without it; the Fit
+// Check code in app.js already skips itself when window.SpiritVision is missing.
+html = html.replace(/<script src="vision\.js[^"]*"><\/script>\n?/, "");
+if (/vision\.js/.test(html)) throw new Error("vision.js still in index.html");
 writeFileSync(join(out, "index.html"), html);
+// No script may load code from the internet.
+for (const f of readdirSync(out).filter((n) => /\.(js|html)$/.test(n))) {
+  const t = readFileSync(join(out, f), "utf8");
+  if (/<script[^>]+src="https?:|import\(\s*["'`]https?:|from\s+["'`]https?:/.test(t)) throw new Error("remote code in " + f);
+}
 console.log("www built from", src);
