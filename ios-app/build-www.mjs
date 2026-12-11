@@ -39,6 +39,9 @@ if (/fonts\.googleapis/.test(html)) throw new Error("Google Fonts link still in 
 html = html.replace(/<script src="vision\.js[^"]*"><\/script>\n?/, "");
 if (/vision\.js/.test(html)) throw new Error("vision.js still in index.html");
 writeFileSync(join(out, "index.html"), html);
+// Every font file named in fonts.css must exist next to it (its urls are relative to fonts/).
+{ const css = readFileSync(join(out, "fonts", "fonts.css"), "utf8");
+  for (const m of css.matchAll(/url\(([^)]+)\)/g)) if (!existsSync(join(out, "fonts", m[1]))) throw new Error("missing font " + m[1]); }
 // No script may load code from the internet.
 for (const f of readdirSync(out).filter((n) => /\.(js|html)$/.test(n))) {
   const t = readFileSync(join(out, f), "utf8");
