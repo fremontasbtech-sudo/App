@@ -7,7 +7,8 @@
  * carries calendar entries, never grades, and needs a manual copy-paste.
  *
  * Env (firebirdhub Vercel project):
- *   SCHOOLOGY_KEY, SCHOOLOGY_SECRET  consumer key and secret from https://fuhsd.schoology.com/api
+ *   SCHOOLOGY_KEY, SCHOOLOGY_SECRET  consumer key and secret of an app made inside FUHSD (My Developer
+ *                                    Apps), not a personal /api key: those read only their owner's data
  *   SCHOOLOGY_DOMAIN                 optional, default fuhsd.schoology.com
  *   SGY_TOKEN_KEY                    optional extra secret for sealing tokens (else derived from SCHOOLOGY_SECRET)
  *

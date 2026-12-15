@@ -2363,7 +2363,9 @@ function sgySave(){ try{ if(sgy) localStorage.setItem(SGY_KEY, JSON.stringify(sg
 // Bumped on sign-out, disconnect and account change, so a request that was already on its way
 // can't save its answer for the wrong student (or after sign-out).
 let sgySeq = 0;
-function sgyForget(){ sgySeq++; sgyBusy=false; sgyFilter="all"; sgyQuery=""; sgyShowAll=false; sgy=null; sgyStepMsg={text:"",bad:false}; try{ localStorage.removeItem(SGY_KEY); }catch(e){} }
+function sgyForget(){ sgySeq++; sgyBusy=false; sgyFilter="all"; sgyQuery=""; sgyShowAll=false; sgy=null; sgyStepMsg={text:"",bad:false}; 
+  // Grade history and the "New" marks go too. Plain names: this can run before their consts below.
+  ["fh_schoology_v1","fh_sgy_hist_v1","fh_sgy_seen_v1"].forEach(function(k){ try{ localStorage.removeItem(k); }catch(e){} }); }
 function sgyClean(raw){ return String(raw||"").trim().replace(/^["'<]+|["'>]+$/g,""); }
 
 async function sgyFetch(src){
