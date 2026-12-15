@@ -2357,6 +2357,11 @@ let sgyAuthMsg = "";       // why "Sign in with Schoology" didn't finish
 
 function isSchoolEmail(e){ return (NATIVE && e===NATIVE_ID) || /@(student\.)?fuhsd\.org$/i.test(String(e||"")) || /^schoology:\d+$/.test(String(e||"")); }
 function sgySrc(){ return sgy ? (sgy.token ? { token: sgy.token } : { feed: sgy.feed }) : null; }
+// Pilot rule (Abir, 2026-12-15): what comes from "Sign in with Schoology" never goes to an AI.
+// Felipe still answers about it, from the data itself. Set to true only after the pilot, and
+// update the sign-in note, the Privacy page and the district first. The calendar link is separate.
+const SGY_SIGNIN_AI = false;
+function sgyNoAI(){ return !!(sgy && sgy.token) && !SGY_SIGNIN_AI; }
 function sgyConnected(){ return !!(sgy && (sgy.feed || sgy.token) && signedIn.email && sgy.email === signedIn.email); }
 function sgyLoad(){ try{ const v=JSON.parse(localStorage.getItem(SGY_KEY)||"null"); if(v && ((typeof v.feed==="string" && v.feed) || (typeof v.token==="string" && v.token)) && v.email){ sgy=v; if(!Array.isArray(sgy.items)) sgy.items=[]; if(!Array.isArray(sgy.grades)) sgy.grades=[]; sgy.items=sgy.items.filter(function(e){ return e && typeof e.title==="string" && /^\d{4}-\d{2}-\d{2}/.test(e.date); }); } }catch(e){} }
 function sgySave(){ try{ if(sgy) localStorage.setItem(SGY_KEY, JSON.stringify(sgy)); }catch(e){} }
@@ -2910,8 +2915,8 @@ function renderSgyStep(){
         "Inicia sesión en Schoology (tu cuenta escolar de Google) y aprueba Firebird Hub. Tus calificaciones y tareas aparecen aquí solas."))+'</p>'+
       '<a class="btn primary sgygo" href="'+SGY_AUTH_URL+'" data-sgy="oauth">'+clubEsc(tr("Sign in with Schoology","Inicia sesión con Schoology"))+'</a>'+
       (sgyAuthMsg ? '<p class="sgymsg bad" role="status" aria-live="polite">'+clubEsc(sgyAuthMsg)+'</p>' : '')+
-      '<p class="note">'+clubEsc(tr("Firebird Hub only reads your classes, assignments and grades to show them to you. Your Schoology sign-in is kept on this device in a locked form and ASB doesn't store your grades. You can sign out any time.",
-        "Firebird Hub solo lee tus clases, tareas y calificaciones para mostrártelas. Tu inicio de sesión de Schoology se guarda en este dispositivo de forma protegida y ASB no guarda tus calificaciones. Puedes cerrar sesión cuando quieras."))+'</p>'+
+      '<p class="note">'+clubEsc(tr("Firebird Hub only reads your classes, assignments and grades to show them to you. Your Schoology sign-in is kept on this device in a locked form and ASB doesn't store your grades. Felipe can tell you what's due without sending any of it to an AI service. You can sign out any time.",
+        "Firebird Hub solo lee tus clases, tareas y calificaciones para mostrártelas. Tu inicio de sesión de Schoology se guarda en este dispositivo de forma protegida y ASB no guarda tus calificaciones. Felipe puede decirte qué tienes pendiente sin enviar nada de eso a un servicio de IA. Puedes cerrar sesión cuando quieras."))+'</p>'+
       '<details class="sgyalt"'+(keep?' open':'')+'><summary>'+clubEsc(tr("Or paste your calendar link instead (assignments only)","O pega el enlace de tu calendario (solo tareas)"))+'</summary>'
     : '';
   el.innerHTML = oauth +
@@ -3810,8 +3815,9 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     list.forEach(function(x){ var a=document.createElement("a"); a.href=x[0]; a.className="btn gold"; a.textContent=x[1]; row.appendChild(a); });
     d.appendChild(row);
   }
-  function remember(role, text){
-    hist.push({ role:role, text:String(text||"").slice(0,HIST_CHARS) });
+  // own: the turn is about signed-in Schoology data (see sgyNoAI), so it is never sent to an AI.
+  function remember(role, text, own){
+    hist.push({ role:role, text:String(text||"").slice(0,HIST_CHARS), sgy:!!own });
     if(hist.length>HIST_TURNS) hist=hist.slice(-HIST_TURNS);
   }
   // Gemini is asked for plain text with "- " bullets; tidy the odd bit of markdown anyway.
@@ -4034,7 +4040,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     if(/^spirit/.test(i)) return [tr("Which class is winning?","¿Qué clase va ganando?"), tr("How do spirit points work?","¿Cómo funcionan los puntos de espíritu?")];
     if(/^announcements/.test(i)) return [tr("What's happening this week?","¿Qué hay esta semana?"), tr("What period is it?","¿Qué periodo es ahora?")];
     if(i==="clubs") return [tr("How do I join a club?","¿Cómo me uno a un club?"), tr("What's happening this week?","¿Qué hay esta semana?")];
-    if(/^(?:assignments|planning|study|writing)$/.test(i) && sgyOn()) return [tr("What's due tomorrow?","¿Qué tengo para mañana?"), NATIVE ? tr("What's due this week?","¿Qué tengo pendiente esta semana?") : tr("Help me plan my week","Ayúdame a planear mi semana")];
+    if(/^(?:assignments|planning|study|writing)$/.test(i) && sgyOn()) return [tr("What's due tomorrow?","¿Qué tengo para mañana?"), NATIVE || sgyNoAI() ? tr("What's due this week?","¿Qué tengo pendiente esta semana?") : tr("Help me plan my week","Ayúdame a planear mi semana")];
     return [];
   }
   function showChips(list){
@@ -4133,7 +4139,9 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
 
   // The server (Gemini, the shared cache, or an answer made from the data).
   function sendLlm(q, c, lang, th, t0, g){
-    var history=hist.slice(-HIST_TURNS);
+    // Turns about signed-in Schoology data stay out of anything an AI may read.
+    var turnsOf=function(all){ return hist.filter(function(h){ return all || !h.sgy; }).slice(-HIST_TURNS).map(function(h){ return { role:h.role, text:h.text }; }); };
+    var history=turnsOf(false);
     // v:2 = this app shows the "fuller answers are back soon" note itself (once per visit).
     var body={ question:q, history:history, lang:lang, v:2 };
     if(NATIVE) body.ai = false;   // the iPhone app: answers from the school's data only, no AI
@@ -4141,10 +4149,12 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
     if(c && c.needsAssignments && sgyOn()){
       var items = Core.pickAssignments(c.resolved || q, sgy.items);
       if(items.length){ body.context = { assignments: items }; lastAssign = items; }
-    }else if(lastAssign && sgyOn() && history.length && /\b(?:it|that|this|the (?:first|second|third|last|other) one|one|them|those|esa|eso|esta|la primera|la segunda)\b/i.test(q)){
+    }else if(lastAssign && sgyOn() && hist.length && /\b(?:it|that|this|the (?:first|second|third|last|other) one|one|them|those|esa|eso|esta|la primera|la segunda)\b/i.test(q)){
       // A follow-up about the items sent last time ("summarize the first one") gets them again.
       body.context = { assignments: lastAssign };
     }else lastAssign = null;
+    var own = !!(body.context && sgyNoAI());
+    if(own){ body.ai = false; body.history = turnsOf(true); }
     var rv=null, latest="", timer=0, started=false, final=null;
     // The pause counts from the question; the first words decide how long it is.
     function schedule(t, whole){ if(!timer && !started) timer=setTimeout(begin, Math.max(0, thinkMs(q, t, whole) - (clock()-t0))); }
@@ -4173,7 +4183,7 @@ function setTextSize(v){ fhTextSize = (v==="large"?"large":"normal"); try{ local
         }
         say(b.textContent);
         var ok = text && !r.fallback && !r.partial;
-        if(ok){ remember("user", q); remember("model", text); }
+        if(ok){ remember("user", q, own); remember("model", text, own); }
         done(c, q, ok, r.next);
       });
     }

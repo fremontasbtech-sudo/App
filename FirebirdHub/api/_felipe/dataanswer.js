@@ -295,7 +295,8 @@ function assignmentsAnswer(items, now, text, lang){
   if(!items.length) return R(L(lang, "Once you connect Schoology in the app (sign in with your school Google account, then add your Schoology calendar link), I can list your upcoming items.",
                                    "Cuando conectes Schoology en la app (inicia sesión con tu cuenta escolar de Google y agrega el enlace de tu calendario de Schoology), puedo mostrarte tus próximas tareas."), true);
   const n = normQ(text), win = windowOf(n, now.iso);
-  const withDate = items.map(a=> ({ ...a, iso: isoDate(a.due) })).sort((a, b)=> (a.iso || "9999").localeCompare(b.iso || "9999"));
+  // The app sends "Wed 2026-12-16 11:59 PM" (felipe-core.js pickAssignments); drop the weekday.
+  const withDate = items.map(a=> ({ ...a, due: String(a.due || "").replace(/^[A-Za-z]{3,9},?\s+(?=\d{4}-)/, "") })).map(a=> ({ ...a, iso: isoDate(a.due) })).sort((a, b)=> (a.iso || "9999").localeCompare(b.iso || "9999"));
   let pick = withDate.filter(a=> !a.iso || a.iso >= now.iso);
   if(win){ const w = pick.filter(a=> a.iso && a.iso >= win.from && a.iso <= win.to); if(w.length || /\b(due|entrega)\b/.test(n)) pick = w; }
   const qw = new Set(words(text).filter(w=> w.length >= 4 && !/^(what|about|assignment|assignments|homework|summarize|explain|start|have|this|that|tarea|tareas|sobre)$/.test(w)));
@@ -305,7 +306,7 @@ function assignmentsAnswer(items, now, text, lang){
   const dueText = a=> a.iso ? fmtDate(a.iso, lang) + (a.due.length > 10 ? ", " + a.due.slice(11).trim() : "") : a.due;
   if(one && (named.length === 1 || /\b(summar|explain|about|what is|de que|resum)/.test(n)))
     return R(dot(one.title + (one.type ? " (" + one.type + ")" : "") + ", " + L(lang, "due ", "para el ") + dueText(one))
-      + (safeDesc(one.desc) ? " " + L(lang, "The short description from the calendar feed says: ", "La descripción corta del calendario dice: ") + dot(clipTo(safeDesc(one.desc), 300)) : "")
+      + (safeDesc(one.desc) ? " " + L(lang, "The short description in Schoology says: ", "La descripción corta en Schoology dice: ") + dot(clipTo(safeDesc(one.desc), 300)) : "")
       + " " + L(lang, "Open it in Schoology for the full assignment.", "Ábrela en Schoology para ver la tarea completa."), true);
   if(!pick.length) return win ? R(L(lang, "I don't see anything in your Schoology calendar due " + win.en + ".", "No veo nada en tu calendario de Schoology para " + win.es + "."), true) : null;
   return R(L(lang, "From your Schoology calendar:", "De tu calendario de Schoology:") + "\n" + pick.slice(0, 6).map(a=> "- " + a.title + (a.type ? " (" + a.type + ")" : "") + ", " + L(lang, "due ", "para el ") + dueText(a)).join("\n")
@@ -403,7 +404,7 @@ const MAYBE = new Set(["general", "guidance", "planning", "app_help", "capabilit
  * { text, kind:"cant" } for generative requests and questions the data can't answer, or null
  * when nothing useful can be said.
  */
-export function dataAnswer({ intent, text, lang, sections, data, now, assignments, note }){
+export function dataAnswer({ intent, text, lang, sections, data, now, assignments, note, noAI }){
   lang = lang === "es" ? "es" : "en";
   const d = data || {}, s = sections || new Set(), i = String(intent || "");
   const done = t=> ({ text: t.trim() + (note === false ? "" : "\n\n" + BACK_SOON[lang]), kind: "data" });
@@ -415,7 +416,8 @@ export function dataAnswer({ intent, text, lang, sections, data, now, assignment
     const n = normQ(text);
     const writeReq = /\b(write|draft|rewrite|make it|make me|study plan|shorter|longer|explain|quiz me|ideas?|tips?|escribe|redacta|explica|ideas|consejos|hazme)\b/.test(n);
     // 1. The student's own Schoology items.
-    if(assignments && assignments.length && !writeReq){ const r = assignmentsAnswer(assignments, now, text, lang); if(r) return done(r.text); }
+    //    With AI off on purpose (noAI), "explain" and "plan" still get what Schoology says.
+    if(assignments && assignments.length && (!writeReq || noAI)){ const r = assignmentsAnswer(assignments, now, text, lang); if(r) return done(r.text); }
     if(CANT.has(i) || (writeReq && !/\b(when|where|what time|who)\b/.test(n))) return cant;
     // Requests to make something (a plan, ideas, tips) get the "can't write" text at the end.
     const making = writeReq || i === "planning";

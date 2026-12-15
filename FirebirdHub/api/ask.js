@@ -280,7 +280,7 @@ export default async function handler(req, res){
     };
 
     // Answers made without AI (every provider out of quota or failing, or the day's budget used).
-    const fromData = ()=> dataAnswer({ intent:cls.intent, text:topicText, lang, sections, data:live.data, now, assignments, note: dataOnly ? false : !v2 });
+    const fromData = ()=> dataAnswer({ intent:cls.intent, text:topicText, lang, sections, data:live.data, now, assignments, note: dataOnly ? false : !v2, noAI: dataOnly });
     const replyData = async why=>{
       if(!wellbeing) await fillMissing(live.data, sections, 5000);
       dbg("x-felipe-prompt-chars", "0");
