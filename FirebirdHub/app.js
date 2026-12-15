@@ -41,6 +41,14 @@ const FEATURES = { fireBucks: false };
 const NATIVE = !!window.FH_NATIVE;
 const API_BASE = NATIVE ? "https://firebirdhub.vercel.app" : "";
 const NATIVE_ID = "on-device"; // stands in for a Google email in the iOS app
+// Back from "Sign in with Schoology": /api/schoology-auth returns to #sgyauth=<sealed token> or
+// #sgyautherr=<why>. Take it out of the address bar before anything reads or shares the URL.
+const SGY_RETURN = (function(){
+  const m = location.hash.match(/^#sgyauth(err)?=([\w-]{1,2048})$/);
+  if(!m) return null;
+  try{ history.replaceState(null, "", location.pathname + location.search + "#schedule"); }catch(e){ location.hash = "schedule"; }
+  return m[1] ? { error: m[2] } : { token: m[2] };
+})();
 const SHARE_ICO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 let shareItems = {};
 const REMIND_KEY = "fh_reminders_v1";   // { id: { at, title } }
@@ -2200,7 +2208,7 @@ function applySignedInUI(){
     }
     const nm = document.createElement("span"); nm.setAttribute("data-noi18n",""); nm.textContent = (signedIn.name||"").split(" ")[0] || (NATIVE ? tr("You","Tú") : tr("Account","Cuenta"));
     _signinBtn.appendChild(nm);
-    _signinBtn.setAttribute("aria-label", NATIVE ? tr("Your name and Schoology","Tu nombre y Schoology") : tr("Signed in as ","Sesión iniciada como ")+signedIn.email);
+    _signinBtn.setAttribute("aria-label", NATIVE ? tr("Your name and Schoology","Tu nombre y Schoology") : tr("Signed in as ","Sesión iniciada como ")+(/^schoology:/.test(signedIn.email) ? (signedIn.name||"Schoology") : signedIn.email));
   } else {
     _signinBtn.innerHTML = _signinDefaultHTML;
     _signinBtn.setAttribute("aria-label",tr("Sign in","Iniciar sesión"));
@@ -2211,10 +2219,12 @@ function refreshSigninDialog(){
   if(NATIVE){ refreshNativeProfile(); return; }
   const blurb=document.getElementById("signinBlurb"), gsi=document.getElementById("gsiBtn"), note=document.getElementById("signinNote"), out=document.getElementById("signoutBtn");
   if(signedIn.email){
-    if(blurb) blurb.textContent = tr("Signed in as "+signedIn.email+".","Sesión iniciada como "+signedIn.email+".");
+    if(blurb){ const who = /^schoology:/.test(signedIn.email) ? (signedIn.name || "Schoology") + " (Schoology)" : signedIn.email; blurb.textContent = tr("Signed in as "+who+".","Sesión iniciada como "+who+"."); }
     if(gsi) gsi.hidden = true; if(note) note.hidden = true; if(out) out.hidden = false;
   } else {
-    if(blurb) blurb.textContent = tr("Sign in with your school Google account to see your name on the app and connect your Schoology calendar.","Inicia sesión con tu cuenta escolar de Google para ver tu nombre en la app y conectar tu calendario de Schoology.");
+    if(blurb) blurb.textContent = (SGY_OAUTH
+      ? tr("Sign in with Schoology to see your grades and assignments, or with your school Google account.","Inicia sesión con Schoology para ver tus calificaciones y tareas, o con tu cuenta escolar de Google.")
+      : tr("Sign in with your school Google account to see your name on the app and connect your Schoology calendar.","Inicia sesión con tu cuenta escolar de Google para ver tu nombre en la app y conectar tu calendario de Schoology."));
     if(out) out.hidden = true;
     // No Google button when the client ID is missing or Google's script didn't load
     // (Securly on school Wi-Fi): the note says why instead of an empty dialog.
@@ -2323,13 +2333,19 @@ const SGY_SETTINGS_URL = "https://fuhsd.schoology.com/settings/account";
 const SGY_HIDE_INVITE = "fh_schoology_invite_hidden";
 const SGY_REFRESH_MS = 10*60*1000;
 const SGY_FEED_RE = /^(?:webcal|https?):\/\/[a-z0-9-]+\.schoology\.com\/calendar\/feed\/ical\/\d{4,20}\/[0-9a-f]{16,64}\/ical\.ics$/i;
-let sgy = null;            // { email, feed, items, fetchedAt, dead }
+let sgy = null;            // { email, feed | token, items, grades, fetchedAt, dead }
+// Sign in with Schoology (three-legged OAuth, like Bessy/StudyBuddy): web only. The iOS app keeps
+// the iCal link, since its web view can't take the redirect back from Schoology.
+const SGY_OAUTH = !NATIVE;
+const SGY_AUTH_URL = API_BASE + "/api/schoology-auth?start=1";
 let sgyBusy = false, sgyLastTry = 0, sgyFilter = "all", sgyQuery = "", sgyShowAll = false;
 let sgyStepMsg = { text:"", bad:false };
+let sgyAuthMsg = "";       // why "Sign in with Schoology" didn't finish
 
-function isSchoolEmail(e){ return (NATIVE && e===NATIVE_ID) || /@(student\.)?fuhsd\.org$/i.test(String(e||"")); }
-function sgyConnected(){ return !!(sgy && sgy.feed && signedIn.email && sgy.email === signedIn.email); }
-function sgyLoad(){ try{ const v=JSON.parse(localStorage.getItem(SGY_KEY)||"null"); if(v && typeof v.feed==="string" && v.feed && v.email){ sgy=v; if(!Array.isArray(sgy.items)) sgy.items=[]; sgy.items=sgy.items.filter(function(e){ return e && typeof e.title==="string" && /^\d{4}-\d{2}-\d{2}/.test(e.date); }); } }catch(e){} }
+function isSchoolEmail(e){ return (NATIVE && e===NATIVE_ID) || /@(student\.)?fuhsd\.org$/i.test(String(e||"")) || /^schoology:\d+$/.test(String(e||"")); }
+function sgySrc(){ return sgy ? (sgy.token ? { token: sgy.token } : { feed: sgy.feed }) : null; }
+function sgyConnected(){ return !!(sgy && (sgy.feed || sgy.token) && signedIn.email && sgy.email === signedIn.email); }
+function sgyLoad(){ try{ const v=JSON.parse(localStorage.getItem(SGY_KEY)||"null"); if(v && ((typeof v.feed==="string" && v.feed) || (typeof v.token==="string" && v.token)) && v.email){ sgy=v; if(!Array.isArray(sgy.items)) sgy.items=[]; if(!Array.isArray(sgy.grades)) sgy.grades=[]; sgy.items=sgy.items.filter(function(e){ return e && typeof e.title==="string" && /^\d{4}-\d{2}-\d{2}/.test(e.date); }); } }catch(e){} }
 function sgySave(){ try{ if(sgy) localStorage.setItem(SGY_KEY, JSON.stringify(sgy)); }catch(e){} }
 // Bumped on sign-out, disconnect and account change, so a request that was already on its way
 // can't save its answer for the wrong student (or after sign-out).
@@ -2337,14 +2353,15 @@ let sgySeq = 0;
 function sgyForget(){ sgySeq++; sgyBusy=false; sgyFilter="all"; sgyQuery=""; sgyShowAll=false; sgy=null; sgyStepMsg={text:"",bad:false}; try{ localStorage.removeItem(SGY_KEY); }catch(e){} }
 function sgyClean(raw){ return String(raw||"").trim().replace(/^["'<]+|["'>]+$/g,""); }
 
-async function sgyFetch(feed){
+async function sgyFetch(src){
   const ctrl = typeof AbortController!=="undefined" ? new AbortController() : null;
   const timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 15000) : null;
   try{
     const res = await fetch(SGY_API, { method:"POST", headers:{ "Content-Type":"application/json" },
-      body: JSON.stringify({ feed: feed }), signal: ctrl ? ctrl.signal : undefined });
+      body: JSON.stringify(typeof src==="string" ? { feed: src } : src), signal: ctrl ? ctrl.signal : undefined });
     let body = null; try{ body = await res.json(); }catch(e){}
-    if(res.ok && body && body.ok && Array.isArray(body.items)) return { items: body.items, fetchedAt: body.fetchedAt };
+    if(res.ok && body && body.ok && Array.isArray(body.items))
+      return { items: body.items, grades: Array.isArray(body.grades) ? body.grades : null, profile: body.profile || null, fetchedAt: body.fetchedAt };
     return { error: (body && body.error) || "unreachable" };
   }catch(e){ return { error:"unreachable" }; }
   finally{ if(timer) clearTimeout(timer); }
@@ -2356,6 +2373,10 @@ async function sgyConnect(raw){
   if(!SGY_FEED_RE.test(feed)){
     sgyStepMsg = { bad:true, text: tr("That doesn't look like a Schoology calendar link. It starts with webcal:// and ends with ical.ics.",
       "Eso no parece un enlace de calendario de Schoology. Empieza con webcal:// y termina con ical.ics.") };
+    renderSgyStep(); sgyFocusFeed(); return;
+  }
+  if(!signedIn.email){
+    sgyStepMsg = { bad:true, text: tr("Sign in first (with Schoology or Google), then paste the link.","Primero inicia sesión (con Schoology o Google) y luego pega el enlace.") };
     renderSgyStep(); sgyFocusFeed(); return;
   }
   sgyBusy = true; sgyStepMsg = { bad:false, text: tr("Connecting to Schoology…","Conectando con Schoology…") }; renderSgyStep();
@@ -2391,11 +2412,11 @@ async function sgyRefresh(force){
   if(!force && (age < SGY_REFRESH_MS || Date.now()-sgyLastTry < 60000)) return;
   sgyLastTry = Date.now(); sgyBusy = true;
   const seq = sgySeq;
-  const r = await sgyFetch(sgy.feed);
+  const r = await sgyFetch(sgySrc());
   if(seq !== sgySeq) return;
   sgyBusy = false;
   if(!sgyConnected()) return;
-  if(r.items){ sgy.items = r.items; sgy.fetchedAt = r.fetchedAt || new Date().toISOString(); sgy.dead = false; sgySave(); renderSchoology(); }
+  if(r.items){ sgy.items = r.items; if(r.grades){ sgy.grades = r.grades; sgyTrackGrades(r.grades); } sgy.fetchedAt = r.fetchedAt || new Date().toISOString(); sgy.dead = false; sgySave(); renderSchoology(); }
   else if(r.error==="dead-link"){ sgy.dead = true; sgySave(); renderSchoology(); }
 }
 
@@ -2447,23 +2468,325 @@ function sgyRow(e, withDay){
   return '<div class="sgyrow">'+inner+'</div>';
 }
 function sgyInviteHTML(where){
-  const school = signedIn.email && !isSchoolEmail(signedIn.email);
+  const school = !SGY_OAUTH && signedIn.email && !isSchoolEmail(signedIn.email);
   return '<div class="card sgyinvite">'+
     '<span class="ico" aria-hidden="true">'+SGY_ICONS.assignment+'</span>'+
-    '<div class="txt"><h3>'+clubEsc(tr("See your Schoology calendar here","Ve tu calendario de Schoology aquí"))+'</h3>'+
+    '<div class="txt"><h3>'+clubEsc(SGY_OAUTH ? tr("See your grades and assignments here","Ve tus calificaciones y tareas aquí") : tr("See your Schoology calendar here","Ve tu calendario de Schoology aquí"))+'</h3>'+
     '<p>'+clubEsc(school
       ? tr("To connect Schoology, sign in with your @student.fuhsd.org account.","Para conectar Schoology, inicia sesión con tu cuenta @student.fuhsd.org.")
+      : SGY_OAUTH ? tr("Sign in once with your school account to see your grades and everything due, sorted by day.",
+           "Inicia sesión una vez con tu cuenta escolar para ver tus calificaciones y todo lo pendiente, ordenado por día.")
       : tr("Your assignments, quizzes and class events, sorted by day.",
            "Tus tareas, pruebas y eventos de clase, ordenados por día."))+'</p>'+
-    '<div class="btnrow"><button type="button" class="btn primary" data-sgy="open">'+clubEsc(tr("Connect Schoology","Conectar Schoology"))+'</button>'+
+    '<div class="btnrow">'+(SGY_OAUTH
+      ? '<a class="btn primary" href="'+SGY_AUTH_URL+'" data-sgy="oauth">'+clubEsc(tr("Sign in with Schoology","Inicia sesión con Schoology"))+'</a>'
+      : '<button type="button" class="btn primary" data-sgy="open">'+clubEsc(tr("Connect Schoology","Conectar Schoology"))+'</button>')+
     (where==="home" ? '<button type="button" class="btn ghost" data-sgy="hide">'+clubEsc(tr("Not now","Ahora no"))+'</button>' : '')+
     '</div></div></div>';
 }
 function sgyDeadHTML(){
+  if(sgy && sgy.token) return '<div class="card sgynote" role="status"><p>'+clubEsc(tr("Schoology signed you out, so this may be out of date. Sign in again to refresh it.",
+    "Schoology cerró tu sesión, así que esto puede estar desactualizado. Inicia sesión otra vez para actualizarlo."))+'</p>'+
+    '<a class="btn gold" href="'+SGY_AUTH_URL+'" data-sgy="oauth">'+clubEsc(tr("Sign in again","Iniciar sesión otra vez"))+'</a></div>';
   return '<div class="card sgynote" role="status"><p>'+clubEsc(tr("Your Schoology link stopped working, so this list may be out of date. Schoology may have reset it. Copy the link again to reconnect.",
     "Tu enlace de Schoology dejó de funcionar, así que esta lista puede estar desactualizada. Puede que Schoology lo haya restablecido. Copia el enlace otra vez para reconectar."))+'</p>'+
     '<button type="button" class="btn gold" data-sgy="open">'+clubEsc(tr("Reconnect","Reconectar"))+'</button></div>';
 }
+
+/* ---------- Grades (Sign in with Schoology only) ----------
+   The list (Home and Schedule) shows each class's Schoology grade, letter, a small trend line
+   and a "New" mark for grades that came in since the student last opened that class. Tapping a
+   class opens its page: the trend graph, category weights, every graded item, what-if scores
+   (change any score, score upcoming work, or add a made-up assignment), and a final exam
+   calculator. What-if changes stay in memory only; GradeMath (grade-math.js) does the math. */
+const GM = window.GradeMath;
+const SGY_SEEN_KEY = "fh_sgy_seen_v1";   // { sectionId: [graded item ids already seen] }
+const sgyWhatIf = {};                    // sectionId → { scores:{id:number|"drop"}, extra:[{title,score,max,cat}] }
+let sgyGradeOpen = "", sgyFinal = { weight: 20, target: 90 };
+function sgyPct(v){ return v==null ? "–" : (Math.round(v*10)/10) + "%"; }
+function sgyGradeBand(v){ return v==null ? "" : v>=90 ? "a" : v>=80 ? "b" : v>=70 ? "c" : "low"; }
+function sgyGrades(){ return (sgyConnected() && Array.isArray(sgy.grades)) ? sgy.grades : []; }
+function sgySeen(){ try{ return JSON.parse(localStorage.getItem(SGY_SEEN_KEY)||"{}") || {}; }catch(e){ return {}; } }
+// First time a class shows up, everything counts as seen (no wall of "New").
+function sgyNewIds(c){
+  const seen = sgySeen(), ids = (c.work||[]).filter(function(w){ return w.score!=null || w.missing; }).map(function(w){ return w.id; });
+  if(!seen[c.sectionId]){ seen[c.sectionId] = ids; try{ localStorage.setItem(SGY_SEEN_KEY, JSON.stringify(seen)); }catch(e){} return []; }
+  const had = {}; seen[c.sectionId].forEach(function(i){ had[i]=1; });
+  return ids.filter(function(i){ return !had[i]; });
+}
+function sgyMarkSeen(c){
+  const seen = sgySeen();
+  seen[c.sectionId] = (c.work||[]).filter(function(w){ return w.score!=null || w.missing; }).map(function(w){ return w.id; });
+  try{ localStorage.setItem(SGY_SEEN_KEY, JSON.stringify(seen)); }catch(e){}
+}
+// Remembers each class's grade between visits, so a change shows as ▲/▼ for a week.
+const SGY_HIST_KEY = "fh_sgy_hist_v1";   // { sectionId: { pct, prev, at } }
+function sgyHist(){ try{ return JSON.parse(localStorage.getItem(SGY_HIST_KEY)||"{}") || {}; }catch(e){ return {}; } }
+function sgyTrackGrades(list){
+  const h = sgyHist(), now = Date.now();
+  (list||[]).forEach(function(c){
+    if(c.pct==null) return;
+    const o = h[c.sectionId];
+    if(!o) h[c.sectionId] = { pct:c.pct, prev:null, at:0 };
+    else if(Math.abs(o.pct - c.pct) >= 0.05) h[c.sectionId] = { pct:c.pct, prev:o.pct, at:now };
+  });
+  try{ localStorage.setItem(SGY_HIST_KEY, JSON.stringify(h)); }catch(e){}
+}
+function sgyChange(c){
+  const o = sgyHist()[c.sectionId];
+  if(!o || o.prev==null || !o.at || Date.now()-o.at > 7*86400000) return null;
+  const delta = Math.round((o.pct - o.prev)*10)/10; if(!delta) return null;
+  const since = new Date(o.at).toLocaleDateString(tr("en-US","es-US"), { weekday:"short" });
+  return { delta: delta, since: since };
+}
+function sgyMissingAll(){
+  const out = [];
+  sgyGrades().forEach(function(c){ (c.work||[]).forEach(function(w){ if(w.missing) out.push({ c:c, w:w }); }); });
+  return out.sort(function(a,b){ return (b.w.due||"") < (a.w.due||"") ? -1 : 1; });
+}
+function sgySpark(pts){
+  if(!pts || pts.length < 2) return "";
+  const W=64, H=24, ys=pts.map(function(p){ return p.pct; });
+  let lo=Math.min.apply(null,ys), hi=Math.max.apply(null,ys); if(hi-lo<4){ lo-=2; hi+=2; }
+  const d = GM.smoothPath(pts.map(function(p,i){ return [i/(pts.length-1)*W, H-2-(p.pct-lo)/(hi-lo)*(H-4)]; }));
+  const up = ys[ys.length-1] >= ys[0];
+  return '<svg class="spark '+(up?"up":"down")+'" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" aria-hidden="true"><path d="'+d+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+}
+function sgyGradesHTML(compact){
+  const g = sgyGrades();
+  if(!g.length) return "";
+  const gpa = GM ? GM.gpa(g) : null;
+  let html = '<div class="sechead"><h'+(compact?2:3)+' id="h-sgygrades'+(compact?'h':'')+'">'+clubEsc(tr("Your grades","Tus calificaciones"))+'</h'+(compact?2:3)+'><span class="rule" aria-hidden="true"></span>'+
+    (gpa!=null ? '<span class="gpachip" title="'+clubEsc(tr("Unweighted estimate from your current class grades","Estimado sin ponderar con tus calificaciones actuales"))+'">'+clubEsc(tr("GPA est. ","Prom. est. "))+gpa.toFixed(2)+'</span>' : '')+'</div>';
+  html += '<div class="sgylist sgygrades">';
+  g.forEach(function(c){
+    const fresh = sgyNewIds(c).length, wi = GM && GM.hasWhatIf(sgyWhatIf[c.sectionId]), ch = sgyChange(c);
+    const meta = [c.period, c.missing ? tr(c.missing+" missing", c.missing+" sin entregar") : "", wi ? tr("what-if on","con simulación") : ""].filter(Boolean).join(" · ");
+    html += '<button type="button" class="sgyrow sgygrade" data-sgyg="'+clubEsc(c.sectionId)+'" aria-haspopup="dialog" aria-label="'+clubEsc(c.course+", "+sgyPct(c.pct)+(fresh?", "+tr(fresh+" new grades",fresh+" calificaciones nuevas"):"")+". "+tr("Open class grades","Abrir calificaciones de la clase"))+'">'+
+      '<span class="gpct '+sgyGradeBand(c.pct)+'">'+clubEsc(sgyPct(c.pct))+'<small>'+clubEsc(GM?GM.letter(c.pct):"")+
+        (ch ? ' <i class="gch '+(ch.delta>0?"up":"down")+'">'+(ch.delta>0?"▲":"▼")+Math.abs(ch.delta)+'</i>' : '')+'</small></span>'+
+      '<span class="txt"><b>'+clubEsc(c.course)+(fresh?' <span class="newtag">'+clubEsc(tr("New","Nuevo"))+(fresh>1?' '+fresh:'')+'</span>':'')+'</b>'+(meta?'<span class="m">'+clubEsc(meta)+'</span>':'')+'</span>'+
+      (compact ? '' : (GM ? sgySpark(GM.trend(c)) : ''))+
+      '<svg class="go" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
+  });
+  html += '</div>';
+  const miss = sgyMissingAll();
+  if(miss.length){
+    if(compact) html += '<div class="card sgymiss"><p><b>'+clubEsc(tr(miss.length+" missing "+(miss.length===1?"assignment":"assignments"),miss.length+(miss.length===1?" tarea sin entregar":" tareas sin entregar")))+'</b> '+
+      clubEsc(tr("Turning these in is the fastest way to raise your grade.","Entregarlas es la forma más rápida de subir tu calificación."))+'</p>'+
+      '<a class="btn ghost" href="#schedule" data-nav="schedule" data-schedpane="sgy">'+clubEsc(tr("See them","Verlas"))+'</a></div>';
+    else html += '<div class="sechead"><h3>'+clubEsc(tr("Missing work","Tareas sin entregar"))+' <small class="n">'+miss.length+'</small></h3><span class="rule" aria-hidden="true"></span></div>'+
+      '<div class="sgylist sgymisslist">'+miss.slice(0,10).map(function(m){
+        const gain = GM ? GM.project(m.c, { scores: (function(){ const o={}; o[m.w.id]=m.w.max; return o; })(), extra:[] }).delta : 0;
+        return '<button type="button" class="sgyrow" data-sgyg="'+clubEsc(m.c.sectionId)+'"><span class="txt"><b>'+clubEsc(m.w.title)+'</b><span class="m">'+clubEsc(m.c.course+(m.w.due?" · "+tr("was due ","vencía ")+m.w.due.slice(5).replace("-","/"):""))+'</span></span>'+
+          (gain>0 ? '<span class="gain">'+clubEsc(tr("up to +"+gain+"%","hasta +"+gain+"%"))+'</span>' : '')+'</button>';
+      }).join("")+'</div>';
+  }
+  return html;
+}
+
+/* ---------- One class: graph, categories, what-if, final calculator ---------- */
+function sgyChart(pts, proj){
+  if(!pts.length) return '<p class="note">'+clubEsc(tr("The graph shows up once a few things are graded.","La gráfica aparece cuando haya algunas calificaciones."))+'</p>';
+  const W=320, H=150, L=34, R=10, T=10, B=24, ys=pts.map(function(p){ return p.pct; });
+  if(proj!=null) ys.push(proj);
+  let lo=Math.floor(Math.min.apply(null,ys)/10)*10, hi=Math.ceil(Math.max.apply(null,ys)/10)*10;
+  if(hi-lo<20){ lo=Math.max(0,hi-20); } if(hi===lo) hi=lo+10;
+  const n = pts.length + (proj!=null?1:0);
+  const x = function(i){ return L + (n<2 ? (W-L-R)/2 : i/(n-1)*(W-L-R)); }, y = function(v){ return T + (hi-v)/(hi-lo)*(H-T-B); };
+  let g = '';
+  for(let v=lo; v<=hi; v+=10) g += '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v).toFixed(1)+'" y2="'+y(v).toFixed(1)+'" class="grid"/><text x="'+(L-6)+'" y="'+(y(v)+4).toFixed(1)+'" text-anchor="end">'+v+'</text>';
+  const d = GM.smoothPath(pts.map(function(p,i){ return [x(i), y(p.pct)]; }));
+  const area = d + " L"+x(pts.length-1).toFixed(1)+" "+(H-B)+" L"+x(0).toFixed(1)+" "+(H-B)+" Z";
+  sgyChartPts = pts.map(function(p,i){ return { x:x(i), y:y(p.pct), pct:p.pct, date:p.date, titles:p.titles||[] }; });
+  if(proj!=null) sgyChartPts.push({ x:x(n-1), y:y(proj), pct:proj, date:"", titles:[tr("With your what-if changes","Con tus cambios simulados")] });
+  const last = pts[pts.length-1];
+  // Bessy-style: a smooth line, one dot for "now"; tap or drag to read any point.
+  let dots = '<circle class="now" cx="'+x(pts.length-1).toFixed(1)+'" cy="'+y(last.pct).toFixed(1)+'" r="4.5"/>';
+  if(proj!=null) dots += '<line class="proj" x1="'+x(pts.length-1).toFixed(1)+'" y1="'+y(last.pct).toFixed(1)+'" x2="'+x(n-1).toFixed(1)+'" y2="'+y(proj).toFixed(1)+'"/><circle class="proj" cx="'+x(n-1).toFixed(1)+'" cy="'+y(proj).toFixed(1)+'" r="4.5"/>';
+  const fmtD = function(k){ return new Date(+k.slice(0,4), +k.slice(5,7)-1, +k.slice(8,10)).toLocaleDateString(tr("en-US","es-US"), { month:"short", day:"numeric" }); };
+  const lab = '<text x="'+L+'" y="'+(H-6)+'">'+clubEsc(fmtD(pts[0].date))+'</text><text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end">'+clubEsc(proj!=null?tr("What-if","Simulación"):fmtD(last.date))+'</text>';
+  const summary = tr("Grade over time, from "+sgyPct(pts[0].pct)+" on "+fmtD(pts[0].date)+" to "+sgyPct(last.pct)+" now"+(proj!=null?", what-if "+sgyPct(proj):"")+".",
+    "Calificación en el tiempo, de "+sgyPct(pts[0].pct)+" el "+fmtD(pts[0].date)+" a "+sgyPct(last.pct)+" ahora"+(proj!=null?", simulación "+sgyPct(proj):"")+".");
+  return '<div class="gchartwrap"><svg class="gchart" viewBox="0 0 '+W+' '+H+'" tabindex="0" role="img" aria-label="'+clubEsc(summary+" "+tr("Use the arrow keys or drag to see each point.","Usa las flechas o desliza para ver cada punto."))+'">'+g+
+    '<defs><linearGradient id="gfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8F1106" stop-opacity=".22"/><stop offset="1" stop-color="#8F1106" stop-opacity="0"/></linearGradient></defs>'+
+    '<path class="area" d="'+area+'"/><path class="line" d="'+d+'"/>'+dots+lab+
+    '<line class="gguide" x1="0" x2="0" y1="'+T+'" y2="'+(H-B)+'" hidden/><circle class="gfocus" r="6" hidden/></svg><div class="gtip" role="status" aria-live="polite" hidden></div></div>';
+}
+let sgyChartPts = [], sgyChartI = -1;
+function sgyChartShow(svg, i){
+  if(!sgyChartPts.length) return;
+  i = Math.max(0, Math.min(sgyChartPts.length-1, i)); sgyChartI = i;
+  const p = sgyChartPts[i], wrap = svg.parentNode, tip = wrap.querySelector(".gtip");
+  const gl = svg.querySelector(".gguide"), gf = svg.querySelector(".gfocus");
+  gl.setAttribute("x1", p.x); gl.setAttribute("x2", p.x); gl.removeAttribute("hidden");
+  gf.setAttribute("cx", p.x); gf.setAttribute("cy", p.y); gf.removeAttribute("hidden");
+  const when = p.date ? new Date(+p.date.slice(0,4), +p.date.slice(5,7)-1, +p.date.slice(8,10)).toLocaleDateString(tr("en-US","es-US"), { month:"short", day:"numeric" }) : tr("What-if","Simulación");
+  const what = p.titles.filter(Boolean); 
+  tip.innerHTML = '<b>'+clubEsc(sgyPct(p.pct))+'</b> · '+clubEsc(when)+(what.length ? '<span>'+clubEsc(what.slice(0,2).join(", ")+(what.length>2?" +"+(what.length-2):""))+'</span>' : '');
+  tip.hidden = false;
+  const r = svg.getBoundingClientRect(), px = p.x / 320 * r.width;
+  tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, px - tip.offsetWidth/2)) + "px";
+}
+function sgyChartHide(svg){
+  const wrap = svg.parentNode; ["gguide","gfocus"].forEach(function(c){ const e=svg.querySelector("."+c); if(e) e.setAttribute("hidden",""); });
+  const tip = wrap.querySelector(".gtip"); if(tip) tip.hidden = true; sgyChartI = -1;
+}
+function sgyChartAt(svg, clientX){
+  const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * 320;
+  let best = 0; sgyChartPts.forEach(function(p,i){ if(Math.abs(p.x-vx) < Math.abs(sgyChartPts[best].x-vx)) best = i; });
+  sgyChartShow(svg, best);
+}
+document.addEventListener("pointermove", function(ev){ const svg = ev.target.closest && ev.target.closest(".gchart"); if(svg) sgyChartAt(svg, ev.clientX); });
+document.addEventListener("pointerdown", function(ev){ const svg = ev.target.closest && ev.target.closest(".gchart"); if(svg) sgyChartAt(svg, ev.clientX); });
+document.addEventListener("pointerout", function(ev){ const svg = ev.target.closest && ev.target.closest(".gchart"); if(svg && ev.pointerType==="mouse" && !svg.contains(ev.relatedTarget)) sgyChartHide(svg); });
+document.addEventListener("keydown", function(ev){
+  const svg = ev.target.closest && ev.target.closest(".gchart"); if(!svg) return;
+  if(ev.key==="ArrowRight" || ev.key==="ArrowLeft"){ ev.preventDefault(); sgyChartShow(svg, sgyChartI<0 ? sgyChartPts.length-1 : sgyChartI + (ev.key==="ArrowRight"?1:-1)); }
+  else if(ev.key==="Home"){ ev.preventDefault(); sgyChartShow(svg, 0); } else if(ev.key==="End"){ ev.preventDefault(); sgyChartShow(svg, sgyChartPts.length-1); }
+});
+document.addEventListener("focusout", function(ev){ const svg = ev.target.closest && ev.target.closest(".gchart"); if(svg) sgyChartHide(svg); });
+function sgyCatName(c, id){ const k=(c.categories||[]).find(function(x){ return x.id===id; }); return k ? k.title : ""; }
+function sgyCourseHTML(c){
+  const w = sgyWhatIf[c.sectionId] || (sgyWhatIf[c.sectionId] = { scores:{}, extra:[] });
+  const on = GM.hasWhatIf(w), pr = GM.project(c, w), shown = on ? pr.pct : c.pct;
+  const calc = GM.calc(c, w);
+  let h = '<div class="gdhead"><div><h3 id="gradeTitle">'+clubEsc(c.course)+'</h3><p class="note">'+clubEsc([c.section, c.period].filter(Boolean).join(" · "))+'</p></div>'+
+    '<div class="gdbig '+sgyGradeBand(shown)+'"><b>'+clubEsc(sgyPct(shown))+'</b><span>'+clubEsc(GM.letter(shown))+'</span></div></div>';
+  const st = GM.standing(shown);
+  if(st){
+    const bits = [];
+    if(st.up) bits.push(tr(st.up.gap+"% from "+(st.up.letter==="A"?"an ":"a ")+st.up.letter, st.up.gap+"% para "+st.up.letter));
+    if(st.keep) bits.push(tr(st.keep.cushion+"% above the "+st.keep.letter+" cutoff", st.keep.cushion+"% sobre el corte de "+st.keep.letter));
+    const ch = sgyChange(c);
+    if(ch) bits.push(tr((ch.delta>0?"up ":"down ")+Math.abs(ch.delta)+"% since "+ch.since, (ch.delta>0?"subió ":"bajó ")+Math.abs(ch.delta)+"% desde "+ch.since));
+    if(bits.length) h += '<p class="gdstand">'+clubEsc(bits.join(" · "))+'</p>';
+  }
+  if(on) h += '<p class="gdwhatif" role="status">'+clubEsc(tr("What-if: ","Simulación: ")+sgyPct(pr.pct)+" ("+(pr.delta>=0?"+":"")+pr.delta+") · "+tr("Schoology: ","Schoology: ")+sgyPct(c.pct))+
+    ' <button type="button" class="linkbtn" data-gd="reset">'+clubEsc(tr("Reset","Restablecer"))+'</button></p>';
+  else h += '<p class="note gdhint">'+clubEsc(tr("Change any score below, score upcoming work, or clear a score to leave it out, to see a what-if grade.","Cambia cualquier nota, califica tareas próximas o borra una nota para dejarla fuera, y verás una simulación."))+'</p>';
+  h += sgyChart(GM.trend(c), on ? pr.pct : null);
+  // Categories
+  if(calc.weighted && calc.cats.length){
+    h += '<h4 class="gdh">'+clubEsc(tr("Categories","Categorías"))+'</h4><ul class="gdcats">'+calc.cats.map(function(k){
+      const v = k.pct==null ? null : Math.round(k.pct*10)/10;
+      return '<li><span class="t">'+clubEsc(k.title)+' <small>'+clubEsc(k.weight+"%")+'</small></span><span class="gbar"><i class="'+sgyGradeBand(v)+'" style="width:'+Math.max(0,Math.min(100,v||0))+'%"></i></span><b>'+clubEsc(v==null?"–":v+"%")+'</b></li>';
+    }).join("")+'</ul>';
+  }
+  // Final exam calculator
+  const cur = shown, need = GM.needed(cur, sgyFinal.weight, sgyFinal.target);
+  let ans = "";
+  if(need==null) ans = tr("Enter how much the final is worth.","Escribe cuánto vale el examen final.");
+  else if(need <= 0) ans = tr("You'll keep at least "+sgyFinal.target+"% even with a 0 on the final.","Mantendrás al menos "+sgyFinal.target+"% aunque saques 0 en el final.");
+  else if(need > 100) ans = tr("You'd need "+need+"% on the final. A perfect 100% gets you "+GM.afterFinal(cur, sgyFinal.weight, 100)+"%.","Necesitarías "+need+"% en el final. Con 100% quedarías en "+GM.afterFinal(cur, sgyFinal.weight, 100)+"%.");
+  else ans = tr("You need "+need+"% on the final.","Necesitas "+need+"% en el final.");
+  h += '<h4 class="gdh">'+clubEsc(tr("Final exam calculator","Calculadora del examen final"))+'</h4><div class="gdfinal">'+
+    '<label>'+clubEsc(tr("Final is worth","El final vale"))+' <input type="number" inputmode="decimal" min="1" max="99" step="1" id="gdFw" value="'+sgyFinal.weight+'"> %</label>'+
+    '<label>'+clubEsc(tr("My goal for the class","Mi meta en la clase"))+' <input type="number" inputmode="decimal" min="0" max="120" step="0.5" id="gdFt" value="'+sgyFinal.target+'"> %</label>'+
+    '<div class="chips gdtargets" role="group" aria-label="'+clubEsc(tr("Target grade","Meta"))+'">'+[["A",90],["B",80],["C",70]].map(function(t){ return '<button type="button" data-gdt="'+t[1]+'" aria-pressed="'+(sgyFinal.target===t[1])+'">'+t[0]+' ('+t[1]+'%)</button>'; }).join("")+'</div>'+
+    '<p class="gdans" id="gdAns" role="status" aria-live="polite">'+clubEsc(ans)+'</p></div>';
+  // Assignments with what-if inputs
+  const row = function(a, kind){
+    const o = w.scores[a.id], changed = o!==undefined;
+    const val = changed ? (o==="drop" ? "" : o) : (kind==="up" ? "" : (a.missing ? 0 : (a.score==null?"":a.score)));
+    const status = a.missing && !changed ? '<span class="tag low">'+clubEsc(tr("Missing","Sin entregar"))+'</span>' : a.excused ? '<span class="tag">'+clubEsc(tr("Excused","Justificado"))+'</span>' : kind==="up" ? '<span class="tag up">'+clubEsc(tr("Due ","Vence ")+a.due.slice(5).replace("-","/"))+'</span>' : '';
+    const pct = changed && o!=="drop" && a.max ? Math.round(o/a.max*1000)/10 : (kind==="up" ? null : a.pct);
+    let needTxt = "";
+    if(kind==="up" && !changed && a.max){
+      const nd = GM.neededOn(c, w, a.id, sgyFinal.target);
+      needTxt = nd===null ? tr("Can't reach "+sgyFinal.target+"% with this one alone","No llegas a "+sgyFinal.target+"% solo con esta")
+        : nd===0 ? tr("Any score keeps you at "+sgyFinal.target+"%+","Cualquier nota te mantiene en "+sgyFinal.target+"%+")
+        : tr("Need "+nd+" / "+a.max+" ("+Math.round(nd/a.max*100)+"%) for "+sgyFinal.target+"%","Necesitas "+nd+" / "+a.max+" ("+Math.round(nd/a.max*100)+"%) para "+sgyFinal.target+"%");
+    }
+    return '<li class="'+(changed?'chg':'')+'"><span class="t">'+clubEsc(a.title)+' '+status+(a.cat?'<small>'+clubEsc(sgyCatName(c,a.cat))+'</small>':'')+(needTxt?'<small class="need">'+clubEsc(needTxt)+'</small>':'')+'</span>'+
+      '<span class="sc"><input type="number" inputmode="decimal" step="any" min="0" data-gdi="'+clubEsc(a.id)+'" value="'+clubEsc(val)+'" placeholder="'+(kind==="up"?"?":"")+'" aria-label="'+clubEsc(a.title+" "+tr("score","nota"))+'"'+(a.max?'':' disabled')+'>'+
+      '<span class="of">/ '+clubEsc(a.max==null?"–":a.max)+'</span>'+(pct!=null?'<small class="'+sgyGradeBand(pct)+'">'+pct+'%</small>':'')+
+      (changed ? '<button type="button" class="linkbtn" data-gdu="'+clubEsc(a.id)+'" aria-label="'+clubEsc(tr("Undo","Deshacer")+" "+a.title)+'">↺</button>' : '')+'</span></li>';
+  };
+  if((c.upcoming||[]).length) h += '<h4 class="gdh">'+clubEsc(tr("Coming up","Próximamente"))+' <small>'+clubEsc(tr("· scores needed for your goal of "+sgyFinal.target+"%","· notas necesarias para tu meta de "+sgyFinal.target+"%"))+'</small></h4><ul class="gdwork">'+c.upcoming.map(function(a){ return row(a,"up"); }).join("")+'</ul>';
+  h += '<h4 class="gdh">'+clubEsc(tr("Graded","Calificado"))+' <small>('+(c.work||[]).length+')</small></h4>';
+  h += (c.work||[]).length ? '<ul class="gdwork">'+c.work.map(function(a){ return row(a,"done"); }).join("")+'</ul>' : '<p class="note">'+clubEsc(tr("Nothing graded yet.","Aún no hay calificaciones."))+'</p>';
+  // Made-up assignments
+  if(w.extra.length) h += '<h4 class="gdh">'+clubEsc(tr("What-if assignments","Tareas simuladas"))+'</h4><ul class="gdwork">'+w.extra.map(function(a,i){
+    return '<li class="chg"><span class="t">'+clubEsc(a.title)+(a.cat?'<small>'+clubEsc(sgyCatName(c,a.cat))+'</small>':'')+'</span><span class="sc"><b>'+a.score+' / '+a.max+'</b><small class="'+sgyGradeBand(a.score/a.max*100)+'">'+Math.round(a.score/a.max*1000)/10+'%</small><button type="button" class="linkbtn" data-gdx="'+i+'" aria-label="'+clubEsc(tr("Remove","Quitar")+" "+a.title)+'">✕</button></span></li>';
+  }).join("")+'</ul>';
+  const cats = (c.categories||[]).filter(function(k){ return k.weight>0; });
+  h += '<details class="gdadd"><summary>'+clubEsc(tr("+ Add a what-if assignment","+ Agregar una tarea simulada"))+'</summary><div class="gdaddf">'+
+    '<label>'+clubEsc(tr("Name","Nombre"))+'<input type="text" id="gdAt" maxlength="60" placeholder="'+clubEsc(tr("Unit test","Examen"))+'"></label>'+
+    '<label>'+clubEsc(tr("Score","Nota"))+'<input type="number" inputmode="decimal" step="any" min="0" id="gdAs" placeholder="45"></label>'+
+    '<label>'+clubEsc(tr("Out of","De"))+'<input type="number" inputmode="decimal" step="any" min="1" id="gdAm" placeholder="50"></label>'+
+    (cats.length ? '<label>'+clubEsc(tr("Category","Categoría"))+'<select id="gdAc">'+cats.map(function(k){ return '<option value="'+clubEsc(k.id)+'">'+clubEsc(k.title+" ("+k.weight+"%)")+'</option>'; }).join("")+'</select></label>' : '')+
+    '<button type="button" class="btn primary" data-gd="add">'+clubEsc(tr("Add","Agregar"))+'</button></div></details>';
+  h += '<p class="note">'+clubEsc(tr("What-if grades are estimates from your scores and category weights, and are not saved. Schoology's grade is the real one.",
+    "Las simulaciones son estimaciones con tus notas y los pesos de cada categoría, y no se guardan. La calificación real es la de Schoology."))+'</p>';
+  return h;
+}
+function sgyGradeDialog(){
+  let d = document.getElementById("gradeDialog");
+  if(!d){
+    d = document.createElement("dialog"); d.id = "gradeDialog"; d.className = "gradedlg"; d.setAttribute("aria-labelledby","gradeTitle");
+    d.innerHTML = '<button type="button" class="gdclose" data-gd="close" aria-label="'+clubEsc(tr("Close","Cerrar"))+'">✕</button><div id="gradeBody"></div>';
+    document.body.appendChild(d);
+    d.addEventListener("close", function(){ sgyGradeOpen = ""; renderSchoology(); });
+  }
+  return d;
+}
+function renderGradeDialog(){
+  const c = sgyGrades().find(function(x){ return x.sectionId===sgyGradeOpen; });
+  const d = document.getElementById("gradeDialog");
+  if(!c || !d){ if(d && d.open) d.close(); return; }
+  const body = document.getElementById("gradeBody");
+  // Keep the caret in the box being typed in.
+  const a = document.activeElement, id = a && body.contains(a) ? (a.id || (a.getAttribute("data-gdi") ? '[data-gdi="'+CSS.escape(a.getAttribute("data-gdi"))+'"]' : "")) : "";
+  const caret = a && a.selectionStart!=null ? (function(){ try{ return a.selectionStart; }catch(e){ return null; } })() : null;
+  const st = d.scrollTop;
+  body.innerHTML = sgyCourseHTML(c);
+  d.scrollTop = st;
+  if(id){ const el = id.charAt(0)==="[" ? body.querySelector(id) : document.getElementById(id); if(el){ el.focus(); try{ if(caret!=null) el.setSelectionRange(caret,caret); }catch(e){} } }
+}
+function sgyOpenCourse(id){
+  const c = sgyGrades().find(function(x){ return x.sectionId===id; }); if(!c || !GM) return;
+  sgyGradeOpen = id; sgyMarkSeen(c);
+  const d = sgyGradeDialog(); renderGradeDialog();
+  if(!d.open) d.showModal();
+  const t = document.getElementById("gradeTitle"); if(t){ t.setAttribute("tabindex","-1"); t.focus(); }
+}
+document.addEventListener("click", function(ev){
+  const t = ev.target.closest && ev.target.closest("[data-sgyg],[data-gd],[data-gdu],[data-gdx],[data-gdt]"); if(!t) return;
+  if(t.hasAttribute("data-sgyg")){ sgyOpenCourse(t.getAttribute("data-sgyg")); return; }
+  const w = sgyWhatIf[sgyGradeOpen]; if(!w && !t.hasAttribute("data-gd")) return;
+  if(t.hasAttribute("data-gdu")){ delete w.scores[t.getAttribute("data-gdu")]; renderGradeDialog(); return; }
+  if(t.hasAttribute("data-gdx")){ w.extra.splice(+t.getAttribute("data-gdx"),1); renderGradeDialog(); return; }
+  if(t.hasAttribute("data-gdt")){ sgyFinal.target = +t.getAttribute("data-gdt"); renderGradeDialog(); return; }
+  const a = t.getAttribute("data-gd");
+  if(a==="close"){ const d=document.getElementById("gradeDialog"); if(d) d.close(); }
+  else if(a==="reset"){ sgyWhatIf[sgyGradeOpen] = { scores:{}, extra:[] }; renderGradeDialog(); }
+  else if(a==="add"){
+    const nm=document.getElementById("gdAt"), sc=document.getElementById("gdAs"), mx=document.getElementById("gdAm"), ct=document.getElementById("gdAc");
+    const score=parseFloat(sc.value), max=parseFloat(mx.value);
+    if(!(max>0)){ mx.focus(); return; }
+    if(!(score>=0)){ sc.focus(); return; }
+    w.extra.push({ title: (nm.value||"").trim().slice(0,60) || tr("What-if assignment","Tarea simulada"), score: score, max: max, cat: ct ? ct.value : "" });
+    renderGradeDialog();
+  }
+});
+document.addEventListener("input", function(ev){
+  const el = ev.target; if(!el || !sgyGradeOpen) return;
+  const w = sgyWhatIf[sgyGradeOpen]; if(!w) return;
+  const c = sgyGrades().find(function(x){ return x.sectionId===sgyGradeOpen; }); if(!c) return;
+  if(el.hasAttribute && el.hasAttribute("data-gdi")){
+    const id = el.getAttribute("data-gdi"), v = el.value.trim(), n = parseFloat(v);
+    const orig = (c.work||[]).find(function(a){ return a.id===id; });
+    if(v===""){ if(orig) w.scores[id] = "drop"; else delete w.scores[id]; }
+    else if(isFinite(n) && n>=0){ if(orig && !orig.missing && orig.score===n) delete w.scores[id]; else w.scores[id] = n; }
+    else return;
+    renderGradeDialog();
+  } else if(el.id==="gdFw" || el.id==="gdFt"){
+    const n = parseFloat(el.value); if(!isFinite(n)) return;
+    if(el.id==="gdFw") sgyFinal.weight = Math.max(1, Math.min(99, n)); else sgyFinal.target = n;
+    renderGradeDialog();
+  }
+});
 
 /* ---------- Home: the next few things due ---------- */
 function renderSgyHome(){
@@ -2484,6 +2807,7 @@ function renderSgyHome(){
     html += '<div class="btnrow"><a class="btn ghost" href="#schedule" data-nav="schedule" data-schedpane="sgy">'+
       clubEsc(list.length>soon.length ? tr("See all "+list.length+" on the Schedule tab","Ver los "+list.length+" en Horario") : tr("Open the Schedule tab","Abrir Horario"))+'</a></div>';
   }
+  html += sgyGradesHTML(true);
   el.hidden = false;
   if(el.innerHTML !== html) el.innerHTML = html;
 }
@@ -2493,7 +2817,11 @@ function renderSgySched(){
   const el = document.getElementById("sgySched"); if(!el) return;
   let head = '<h2 class="sr" id="h-sgysched">'+clubEsc(tr("Your Schoology calendar","Tu calendario de Schoology"))+'</h2>';
   const paneN = document.getElementById("sgyPaneN");
-  if(!sgyConnected()){ if(paneN) paneN.hidden = true; el.innerHTML = head + sgyInviteHTML("sched"); return; }
+  if(!sgyConnected()){
+    if(paneN) paneN.hidden = true;
+    el.innerHTML = head + (sgyBusy && SGY_RETURN ? '<div class="card sgyempty" role="status"><p>'+clubEsc(tr("Loading your Schoology classes…","Cargando tus clases de Schoology…"))+'</p></div>' : sgyInviteHTML("sched"));
+    return;
+  }
   const all = sgyUpcoming();
   if(paneN){ paneN.hidden = !all.length; setText(paneN, String(all.length)); }
   const counts = {}; all.forEach(function(e){ counts[e.type]=(counts[e.type]||0)+1; });
@@ -2505,6 +2833,8 @@ function renderSgySched(){
   });
   let html = head;
   if(sgy.dead) html += sgyDeadHTML();
+  const gh = sgyGradesHTML(false);
+  if(gh) html += gh + '<div class="sechead"><h3>'+clubEsc(tr("Coming up","Próximamente"))+'</h3><span class="rule" aria-hidden="true"></span></div>';
   if(all.length){
     html += '<div class="sgytools">';
     if(all.length > 8) html += '<input type="text" id="sgySearch" placeholder="'+clubEsc(tr("Search your Schoology items","Busca en tu Schoology"))+'" aria-label="'+clubEsc(tr("Search your Schoology items","Busca en tu Schoology"))+'" value="'+clubEsc(sgyQuery)+'">';
@@ -2543,23 +2873,33 @@ function renderSchoology(){ try{ renderSgyHome(); renderSgySched(); }catch(e){} 
 /* ---------- Step 2 inside the sign-in dialog ---------- */
 function renderSgyStep(){
   const el = document.getElementById("sgyStep"); if(!el) return;
-  if(!signedIn.email){ el.hidden = true; el.innerHTML = ""; return; }
+  if(!signedIn.email && !SGY_OAUTH){ el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
-  if(!isSchoolEmail(signedIn.email)){
+  if(signedIn.email && !SGY_OAUTH && !isSchoolEmail(signedIn.email)){
     el.innerHTML = '<p class="note">'+clubEsc(tr("To connect Schoology, sign out and sign in with your @student.fuhsd.org account.","Para conectar Schoology, cierra sesión e inicia sesión con tu cuenta @student.fuhsd.org."))+'</p>';
     return;
   }
   if(sgyConnected() && !sgy.dead){
-    const n = sgyUpcoming().length;
+    const n = sgyUpcoming().length, g = (sgy.grades||[]).length;
     el.innerHTML = '<div class="sgyok"><b>'+clubEsc(tr("Schoology is connected","Schoology está conectado"))+'</b>'+
-      '<span>'+clubEsc(tr(n+(n===1?" thing":" things")+" coming up in the next 2 months. They show on Home and on the Schedule tab.",
-        n+(n===1?" cosa pendiente":" cosas pendientes")+" en los próximos 2 meses. Aparecen en Inicio y en Horario."))+'</span>'+
+      '<span>'+clubEsc(tr(n+(n===1?" thing":" things")+" coming up in the next 2 months"+(g?" and grades for "+g+(g===1?" class":" classes"):"")+". They show on Home and on the Schedule tab.",
+        n+(n===1?" cosa pendiente":" cosas pendientes")+" en los próximos 2 meses"+(g?" y calificaciones de "+g+(g===1?" clase":" clases"):"")+". Aparecen en Inicio y en Horario."))+'</span>'+
       '<button type="button" class="linkbtn" data-sgy="disconnect">'+clubEsc(tr("Disconnect Schoology","Desconectar Schoology"))+'</button></div>';
     return;
   }
   const keep = document.getElementById("sgyFeed") ? document.getElementById("sgyFeed").value : "";
   const canPaste = !!(navigator.clipboard && navigator.clipboard.readText);
-  el.innerHTML =
+  const oauth = SGY_OAUTH
+    ? '<h4>'+clubEsc(tr("Your grades and assignments","Tus calificaciones y tareas"))+'</h4>'+
+      '<p class="note">'+clubEsc(tr("Sign in with Schoology (your school Google account) and approve Firebird Hub. Your grades and everything due show up here on their own.",
+        "Inicia sesión en Schoology (tu cuenta escolar de Google) y aprueba Firebird Hub. Tus calificaciones y tareas aparecen aquí solas."))+'</p>'+
+      '<a class="btn primary sgygo" href="'+SGY_AUTH_URL+'" data-sgy="oauth">'+clubEsc(tr("Sign in with Schoology","Inicia sesión con Schoology"))+'</a>'+
+      (sgyAuthMsg ? '<p class="sgymsg bad" role="status" aria-live="polite">'+clubEsc(sgyAuthMsg)+'</p>' : '')+
+      '<p class="note">'+clubEsc(tr("Firebird Hub only reads your classes, assignments and grades to show them to you. Your Schoology sign-in is kept on this device in a locked form and ASB doesn't store your grades. You can sign out any time.",
+        "Firebird Hub solo lee tus clases, tareas y calificaciones para mostrártelas. Tu inicio de sesión de Schoology se guarda en este dispositivo de forma protegida y ASB no guarda tus calificaciones. Puedes cerrar sesión cuando quieras."))+'</p>'+
+      '<details class="sgyalt"'+(keep?' open':'')+'><summary>'+clubEsc(tr("Or paste your calendar link instead (assignments only)","O pega el enlace de tu calendario (solo tareas)"))+'</summary>'
+    : '';
+  el.innerHTML = oauth +
     '<h4>'+clubEsc(tr("Connect Schoology","Conectar Schoology"))+'</h4>'+
     '<ol class="sgysteps">'+
       '<li>'+clubEsc(tr("Open Schoology settings. You can also click the arrow next to your name at the top right of Schoology and choose Settings.",
@@ -2575,7 +2915,8 @@ function renderSgyStep(){
     '<button type="button" class="btn primary sgygo" data-sgy="connect"'+(sgyBusy?' disabled':'')+'>'+clubEsc(sgyBusy?tr("Connecting…","Conectando…"):tr("Connect Schoology","Conectar Schoology"))+'</button>'+
     '<p class="sgymsg'+(sgyStepMsg.bad?' bad':'')+'" id="sgyMsg" role="status" aria-live="polite">'+clubEsc(sgyStepMsg.text)+'</p>'+
     '<p class="note">'+clubEsc(tr("Your link stays on this device. Firebird Hub only uses it to read your Schoology calendar and never stores it anywhere else. If you ask Felipe about your assignments, the matching items are sent to Google's Gemini to write the answer.",
-      "Tu enlace se queda en este dispositivo. Firebird Hub solo lo usa para leer tu calendario de Schoology y nunca lo guarda en otro lugar. Si le preguntas a Felipe por tus tareas, las tareas que coinciden se envían a Gemini de Google para escribir la respuesta."))+'</p>';
+      "Tu enlace se queda en este dispositivo. Firebird Hub solo lo usa para leer tu calendario de Schoology y nunca lo guarda en otro lugar. Si le preguntas a Felipe por tus tareas, las tareas que coinciden se envían a Gemini de Google para escribir la respuesta."))+'</p>'+
+    (SGY_OAUTH ? '</details>' : '');
 }
 
 function sgyOpenDialog(){
@@ -2625,7 +2966,44 @@ window.addEventListener("storage", function(e){
     renderSchoology(); renderSgyStep();
   }
 });
-_loadSignin(); sgyLoad(); applySignedInUI(); initGoogleSignin(); renderSchoology(); sgyRefresh(false);
+async function sgyFinishOAuth(ret){
+  setSchedPane("sgy");
+  if(ret.error){
+    sgyAuthMsg = (ret.error==="denied"
+      ? tr("Schoology sign-in was cancelled. Try again when you're ready.","Se canceló el inicio de sesión en Schoology. Inténtalo de nuevo cuando quieras.")
+      : ret.error==="setup"
+      ? tr("Schoology sign-in isn't set up on the server yet. You can paste your calendar link for now.","El inicio de sesión con Schoology todavía no está listo en el servidor. Por ahora puedes pegar el enlace de tu calendario.")
+      : tr("Schoology sign-in didn't finish. Please try again.","El inicio de sesión en Schoology no terminó. Inténtalo de nuevo."));
+    refreshSigninDialog(); const d=document.getElementById("signinDialog"); if(d && !d.open) d.showModal();
+    return;
+  }
+  sgyBusy = true; renderSchoology();
+  const seq = sgySeq;
+  const r = await sgyFetch({ token: ret.token, profile: true });
+  if(seq !== sgySeq) return;
+  sgyBusy = false;
+  if(!r.items){
+    renderSchoology();
+    sgyAuthMsg = tr("We couldn't load your Schoology classes just now. Please try again in a minute.","No pudimos cargar tus clases de Schoology. Inténtalo de nuevo en un minuto.");
+    refreshSigninDialog(); const d=document.getElementById("signinDialog"); if(d && !d.open) d.showModal();
+    return;
+  }
+  // Schoology sign-in is a sign-in on its own: with no Google account yet, the app uses the
+  // Schoology profile (school email if Schoology has one).
+  const p = r.profile || {};
+  if(!signedIn.email){
+    signedIn.name = p.name || ""; signedIn.picture = "";
+    signedIn.email = /@(student\.)?fuhsd\.org$/i.test(p.email||"") ? p.email : "schoology:" + String(p.uid||"0").replace(/\D/g,"");
+    _saveSignin();
+  } else if(!signedIn.name && p.name){ signedIn.name = p.name; _saveSignin(); }
+  sgyTrackGrades(r.grades);
+  sgy = { email: signedIn.email, token: ret.token, items: r.items, grades: r.grades || [], fetchedAt: r.fetchedAt || new Date().toISOString(), dead:false };
+  sgySave(); sgyLastTry = Date.now(); sgyStepMsg = { bad:false, text:"" }; sgyAuthMsg = "";
+  try{ localStorage.removeItem(SGY_HIDE_INVITE); }catch(e){}
+  applySignedInUI(); refreshSigninDialog(); renderSchoology();
+}
+_loadSignin(); sgyLoad(); applySignedInUI(); initGoogleSignin(); renderSchoology();
+if(SGY_RETURN) sgyFinishOAuth(SGY_RETURN); else sgyRefresh(false);
 
 /* =====================================================
    Home hero: a greeting with the student's first name (from Google sign-in), today's date,

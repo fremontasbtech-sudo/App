@@ -8,13 +8,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, "..", "FirebirdHub");
 const out = join(here, "www");
 // Stop on a syntax error: a broken native.js or app.js would ship an app that only half works.
-for (const f of [join(here, "native", "native.js"), join(src, "app.js"), join(src, "felipe-core.js"), join(src, "club-match.js")]) {
+for (const f of [join(here, "native", "native.js"), join(src, "app.js"), join(src, "felipe-core.js"), join(src, "club-match.js"), join(src, "grade-math.js")]) {
   execFileSync(process.execPath, ["--check", f], { stdio: "inherit" });
 }
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 const SKIP = new Set(["api", "marker", "teacher.html", "HANDOFF.md", "README.md", "package.json", "package-lock.json", "vercel.json", "node_modules", ".vercel"]);
-for (const name of ["index.html", "app.js", "styles.css", "qr.js", "felipe-core.js", "club-match.js", "manifest.webmanifest", "assets"]) {
+for (const name of ["index.html", "app.js", "styles.css", "qr.js", "felipe-core.js", "club-match.js", "grade-math.js", "manifest.webmanifest", "assets"]) {
   if (SKIP.has(name)) continue;
   cpSync(join(src, name), join(out, name), { recursive: true });
 }

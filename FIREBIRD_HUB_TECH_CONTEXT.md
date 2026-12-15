@@ -57,3 +57,19 @@ chatbot      → POST /api/ask  {question}
 - Sheets + the `1URTnVi…` Apps Script: **abirpogo421@gmail.com**.
 - GitHub repo owner with push rights: **fremontasbtech-sudo**.
 - School Google account (blocks public Apps Script web apps): amehta251@student.fuhsd.org. Never host a public Apps Script web app under the school account.
+
+## 9. Schoology grades and assignments (Sign in with Schoology)
+**Why the old way never showed grades:** the app only read the student's pasted Schoology **iCal link**. That feed is a calendar: it has due dates, never grades, and it needs a manual copy-paste. Bessy, StudyBuddy and similar apps instead use **Schoology's REST API with three-legged OAuth 1.0a**: the app holds one Schoology API consumer key, each student approves it on Schoology's own sign-in page, and the app then reads `api.schoology.com/v1` as that student.
+
+**Flow (web app):** `Sign in with Schoology` → `GET /api/schoology-auth?start=1` (gets a request token, keeps its secret in a sealed 10-min HttpOnly cookie) → `https://fuhsd.schoology.com/oauth/authorize?oauth_token=…&oauth_callback=…/api/schoology-auth` (school Google SSO, then Approve) → back to `/api/schoology-auth?oauth_token=…` (trades for the access token, seals it with AES-256-GCM) → `/#sgyauth=<sealed>` → the app stores the sealed blob in `fh_schoology_v1` and `POST /api/schoology {token}` returns `items` (upcoming assignments, same shape as iCal), `grades` (per class: Schoology grade, period, categories+weights, all graded items, upcoming items) and `profile`. Nothing about the student is stored on the server.
+- Endpoints used: `users/me` (303 → re-signed), `users/{id}/sections`, `users/{id}/grades`, `sections/{id}/assignments`, `sections/{id}/grading_categories` (fallback).
+- Signature: PLAINTEXT over HTTPS (`oauth_signature="<secret>%26<token_secret>"`), fresh nonce/timestamp per hop.
+- Code: `FirebirdHub/api/schoology-auth.js`, `FirebirdHub/api/_schoology/oauth.js`, token branch in `FirebirdHub/api/schoology.js`, UI in `app.js` (Schoology section + "Grades"), math in `FirebirdHub/grade-math.js`.
+- Grade features: per class grade + letter + smooth trend sparkline + "New" badges + ▲/▼ change since last visit (`fh_sgy_hist_v1`), GPA estimate, missing-work list across classes with "up to +X%" if turned in (Home shows a missing-work alert). Class page: smooth (monotone-cubic) trend graph you can drag/tap/arrow-key to read each point, distance to the next letter and cushion over the cutoff, category bars with weights, what-if (edit/clear any score, score upcoming work, add made-up assignments), "need X / Y for your goal" on every upcoming assignment, and a final exam calculator. What-if is anchored to Schoology's own grade (our calc's change is added to it). Math lives in `grade-math.js` (pure, unit-testable).
+- iOS app: keeps the iCal paste flow (the web view can't take the OAuth redirect back yet).
+
+**One-time setup (required — without it the button shows "isn't set up on the server yet"):**
+1. Sign in to `https://fuhsd.schoology.com/api` with an account that has the "Access Schoology API" permission (a student account works if the district allows it; otherwise ask the FUHSD Schoology admin for an API key). Copy the **Consumer Key** and **Consumer Secret**.
+2. Vercel → project **firebirdhub** → Settings → Environment Variables (Production + Preview): `SCHOOLOGY_KEY`, `SCHOOLOGY_SECRET`. Optional: `SGY_TOKEN_KEY` (any long random string; if set, changing it signs everyone out), `SCHOOLOGY_DOMAIN` (default `fuhsd.schoology.com`).
+3. Redeploy. Test: open the app → Schedule → Assignments → Sign in with Schoology.
+- If `request_token` answers 401 "consumer_key … does not exist or is not enabled", the key is wrong or the account lacks API access.

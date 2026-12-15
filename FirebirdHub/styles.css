@@ -851,6 +851,29 @@ dialog.signindlg{max-height:calc(100dvh - 32px); overflow:auto}
 .sgystep .field{margin-bottom:12px}
 .sgygo{width:100%; justify-content:center}
 .sgygo[disabled]{opacity:.7; cursor:progress}
+/* Grades (Sign in with Schoology) */
+.sgygrades + .sechead, .sgysec .sgylist + .sechead, .sgysec .btnrow + .sechead{margin-top:var(--space-4)}
+button.sgyrow{width:100%; background:none; border:0; border-bottom:1.5px solid var(--line); font:inherit; text-align:left; cursor:pointer; align-items:center}
+button.sgyrow:hover{background:var(--gold-soft)}
+button.sgyrow:focus-visible{outline:3px solid var(--cardinal); outline-offset:-3px}
+.sgygrade{align-items:center}
+.sgygrade .go{margin-top:0}
+.gpct{flex:none; min-width:64px; text-align:center; font-family:var(--font-display); font-weight:700; font-size:20px; padding:4px 6px; border:2px solid var(--ink); border-radius:var(--r); background:var(--paper); color:var(--ink); font-variant-numeric:tabular-nums}
+.gpct.a{background:#E8F4EC; color:#14532D}
+.gpct.b{background:var(--gold-soft)}
+.gpct.c{background:#FDE7D6; color:#7A2E06}
+.gpct.low{background:#FBE3E1; color:var(--err)}
+.sgywork{list-style:none; margin:0; padding:4px 14px 10px 90px; border-bottom:1.5px solid var(--line); background:var(--paper)}
+.sgywork li{display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px dashed var(--line); font-size:14.5px}
+.sgywork li:last-child{border-bottom:0}
+.sgywork b{flex:none; font-variant-numeric:tabular-nums}
+.sgywork b.low{color:var(--err)}
+.sgywork small{color:var(--ink-soft); font-weight:400}
+@media (max-width:520px){ .sgywork{padding-left:14px} }
+.sgyalt{margin-top:14px}
+.sgyalt > summary{cursor:pointer; font-size:15px; color:var(--cardinal-dark); text-decoration:underline; padding:6px 0}
+.sgyalt[open] > summary{margin-bottom:10px}
+.sgystep > .note + .sgygo{margin-bottom:6px}
 .sgymsg{margin:10px 0 0; font-size:14.5px; color:var(--ink-soft); min-height:1px}
 .sgymsg:empty{display:none}
 .sgymsg.bad{color:var(--err); font-weight:700}
@@ -1410,3 +1433,83 @@ html.native body{ overscroll-behavior-y:none; }
 html.native nav, html.native .btn, html.native .segbtn, html.native .askfab{ -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
 .nativeacts{ display:flex; flex-wrap:wrap; gap:8px; }
 .nativeacts .remindbtn{ margin-top:var(--space-2,8px); }
+
+/* Grades: list extras and the class page (what-if, graph, final calculator) */
+.sechead .gpachip{flex:none; margin-left:10px; font-size:13px; font-weight:700; background:var(--ink); color:var(--gold); padding:2px 9px; border-radius:var(--r); white-space:nowrap}
+.gpct small{display:block; font-size:12px; letter-spacing:.08em; margin-top:-2px; opacity:.8}
+.sgygrade .spark{flex:none; color:var(--ok)}
+.sgygrade .spark.down{color:var(--err)}
+.newtag{display:inline-block; vertical-align:2px; margin-left:6px; font-family:var(--font-body); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; background:var(--cardinal); color:#fff; padding:1px 6px; border-radius:var(--r)}
+dialog.gradedlg{max-width:560px; width:94%; padding:20px 18px 18px; background:var(--paper); color:var(--ink); border:2px solid var(--ink); box-shadow:8px 8px 0 rgba(39,21,16,.18); position:relative}
+.gdclose{position:absolute; top:8px; right:8px; width:40px; height:40px; border:2px solid var(--ink); background:var(--card); font-size:18px; cursor:pointer; border-radius:var(--r)}
+.gdhead{display:flex; gap:12px; align-items:flex-start; justify-content:space-between; padding-right:44px}
+.gdhead h3{margin:0; font-family:var(--font-display); text-transform:uppercase; font-size:26px; color:var(--cardinal-dark); line-height:1.05}
+.gdhead .note{margin:4px 0 0}
+.gdbig{flex:none; text-align:center; border:2px solid var(--ink); padding:6px 10px; background:var(--card); min-width:92px; box-shadow:3px 3px 0 var(--ink)}
+.gdbig b{display:block; font-family:var(--font-display); font-size:28px; line-height:1}
+.gdbig span{font-weight:700; letter-spacing:.1em}
+.gdbig.a{background:#E8F4EC; color:#14532D} .gdbig.b{background:var(--gold-soft)} .gdbig.c{background:#FDE7D6; color:#7A2E06} .gdbig.low{background:#FBE3E1; color:var(--err)}
+.gdwhatif{margin:12px 0 4px; padding:8px 12px; background:var(--gold-soft); border:2px dashed var(--ink); font-weight:700}
+.gdhint{margin:12px 0 4px}
+.gchart{display:block; width:100%; height:auto; margin:10px 0 4px; background:var(--card); border:2px solid var(--ink)}
+.gchart .grid{stroke:var(--line); stroke-width:1}
+.gchart text{font-size:10px; fill:var(--ink-soft); font-family:var(--font-body)}
+.gchart .area{fill:url(#gfill)}
+.gchart .line{fill:none; stroke:var(--cardinal); stroke-width:3; stroke-linejoin:round; stroke-linecap:round}
+.gchart circle{fill:var(--cardinal)}
+.gchart .proj{stroke:var(--flame); stroke-width:2.5; stroke-dasharray:5 4; fill:var(--gold)}
+.gchart circle.proj{stroke-dasharray:none; stroke:var(--ink); stroke-width:1.5}
+.gdh{font-family:var(--font-display); text-transform:uppercase; letter-spacing:.04em; font-size:18px; margin:18px 0 8px; color:var(--cardinal-dark)}
+.gdh small{font-family:var(--font-body); text-transform:none; letter-spacing:0; font-weight:400; color:var(--ink-soft)}
+.gdcats{list-style:none; margin:0; padding:0; display:grid; gap:8px}
+.gdcats li{display:grid; grid-template-columns:minmax(0,1.2fr) 1fr auto; gap:10px; align-items:center; font-size:15px}
+.gdcats small{color:var(--ink-soft)}
+.gdcats .gbar{height:10px; border:1.5px solid var(--ink); background:var(--card)}
+.gdcats .gbar i{display:block; height:100%; background:var(--ok)}
+.gdcats .gbar i.b{background:var(--gold)} .gdcats .gbar i.c{background:var(--flame)} .gdcats .gbar i.low{background:var(--err)}
+.gdcats b{font-variant-numeric:tabular-nums; min-width:52px; text-align:right}
+.gdfinal{background:var(--card); border:2px solid var(--ink); padding:12px; display:grid; gap:10px}
+.gdfinal label{display:flex; align-items:center; gap:8px; font-size:15px; flex-wrap:wrap}
+.gdfinal input, .gdwork input, .gdaddf input, .gdaddf select{width:78px; font:inherit; font-size:16px; padding:6px 8px; border:2px solid var(--ink); border-radius:var(--r); background:#fff; color:var(--ink)}
+.gdtargets{margin:0}
+.gdans{margin:0; font-weight:700; font-size:16px; color:var(--cardinal-dark)}
+.gdwork{list-style:none; margin:0; padding:0; background:var(--card); border:2px solid var(--ink)}
+.gdwork li{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 10px; border-bottom:1.5px solid var(--line)}
+.gdwork li:last-child{border-bottom:0}
+.gdwork li.chg{background:var(--gold-soft)}
+.gdwork .t{min-width:0; font-size:15px; overflow-wrap:anywhere}
+.gdwork .t small{display:block; color:var(--ink-soft); font-size:12.5px}
+.gdwork .sc{flex:none; display:flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums}
+.gdwork .sc .of{color:var(--ink-soft); font-size:14px; min-width:40px}
+.gdwork .sc small{min-width:46px; text-align:right; font-weight:700; font-size:13px}
+.gdwork .sc small.a{color:#14532D} .gdwork .sc small.c{color:#7A2E06} .gdwork .sc small.low{color:var(--err)}
+.gdwork .linkbtn{font-size:16px; min-width:28px}
+.tag{display:inline-block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; padding:1px 6px; border:1.5px solid var(--ink); border-radius:var(--r); margin-left:4px; vertical-align:1px}
+.tag.low{background:#FBE3E1; color:var(--err); border-color:var(--err)}
+.tag.up{background:var(--gold-soft)}
+.gdadd{margin-top:14px}
+.gdadd > summary{cursor:pointer; font-weight:700; color:var(--cardinal-dark); padding:6px 0}
+.gdaddf{display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; padding:10px; background:var(--card); border:2px solid var(--ink); margin-top:6px}
+.gdaddf label{display:grid; gap:4px; font-size:13.5px}
+.gdaddf #gdAt{width:160px}
+.gdaddf select{width:auto}
+@media (max-width:420px){ .gdwork .sc small{display:none} .gdcats li{grid-template-columns:1fr auto} .gdcats .gbar{grid-column:1 / -1; order:3} }
+
+.gchartwrap{position:relative; margin:10px 0 4px}
+.gchartwrap .gchart{margin:0; touch-action:pan-y; cursor:crosshair}
+.gchart:focus-visible{outline:3px solid var(--cardinal); outline-offset:2px}
+.gchart .gguide{stroke:var(--ink); stroke-width:1; stroke-dasharray:3 3}
+.gchart .gfocus{fill:var(--gold); stroke:var(--ink); stroke-width:2}
+.gchart circle.now{stroke:var(--card); stroke-width:2}
+.gtip{position:absolute; top:-6px; transform:translateY(-100%); max-width:240px; background:var(--ink); color:#fff; font-size:13px; padding:5px 9px; border-radius:var(--r); pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.gtip b{color:var(--gold)}
+.gtip span{display:block; color:var(--gold-soft); font-size:12px; overflow:hidden; text-overflow:ellipsis}
+.gdstand{margin:10px 0 0; font-size:14.5px; font-weight:700; color:var(--ink-soft)}
+.gch{font-style:normal; font-size:11px; margin-left:2px}
+.gch.up{color:var(--ok)} .gch.down{color:var(--err)}
+.gdwork .t small.need{color:var(--cardinal-dark); font-weight:700}
+.sgymiss{display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-top:var(--space-3); background:#FBE3E1; border-color:var(--err)}
+.sgymiss p{margin:0; flex:1; min-width:200px}
+.sgymisslist .sgyrow{align-items:center}
+.sgymisslist .gain{flex:none; font-size:13px; font-weight:700; color:var(--ok); background:#E8F4EC; border:1.5px solid var(--ok); padding:2px 7px; border-radius:var(--r)}
+.sechead h3 small.n{font-size:14px; background:var(--err); color:#fff; padding:0 7px; border-radius:var(--r); vertical-align:3px}

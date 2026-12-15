@@ -13,12 +13,17 @@
  * be used to fetch anything else. Reading a feed needs its secret link, which only its owner
  * has, so no extra auth is needed (the app still asks for a school Google sign-in first).
  *
+ * Body: { token: "<sealed>" }  a student who signed in with Schoology (see schoology-auth.js):
+ *   200 { ok:true, items:[…same shape, plus course], grades:[{course,pct,period,recent:[…],missing}], profile:{name,first,email,uid} }
+ *   404 { ok:false, error:"dead-link" }  the student revoked access or the token can't be read; sign in again
  * Body: { feed: "webcal://fuhsd.schoology.com/calendar/feed/ical/<n>/<hex>/ical.ics" }
  * 200 { ok:true, items:[{id,title,type,date,time,allDay,start,url,desc}], fetchedAt }
  * 400 { ok:false, error:"bad-link" }   the text isn't a Schoology calendar link
  * 404 { ok:false, error:"dead-link" }  Schoology no longer accepts it (reset or disabled)
  * 502 { ok:false, error:"unreachable" } Schoology didn't answer; the app keeps its last copy
  */
+import { unseal, me, studentData } from "./_schoology/oauth.js";
+
 const TZ = "America/Los_Angeles";
 const ALLOWED_ORIGINS = ["https://firebirdhub.vercel.app", "https://app-sigma-woad-53.vercel.app", "capacitor://localhost"]; // last one: the iOS app
 const FEED_RE = /^(?:webcal|https?):\/\/([a-z0-9-]+\.schoology\.com)(\/calendar\/feed\/ical\/\d{4,20}\/[0-9a-f]{16,64}\/ical\.ics)$/i;
@@ -33,7 +38,7 @@ function allowedOrigin(o){
   if(!o) return false;
   if(ALLOWED_ORIGINS.includes(o)) return true;
   // Vercel preview deployments of this project.
-  return /^https:\/\/app-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o);
+  return /^https:\/\/(app|firebirdhub)-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o) || /^http:\/\/localhost:\d{2,5}$/.test(o);
 }
 function limited(ip){
   const now = Date.now(), list = (hits.get(ip) || []).filter(t => now - t < 60000);
@@ -180,6 +185,21 @@ export default async function handler(req, res){
 
   let body = req.body;
   if(typeof body === "string"){ try{ body = JSON.parse(body); }catch(e){ body = {}; } }
+  if(body && body.token){
+    const tk = unseal(body.token);
+    if(!tk || !tk.t || !tk.s || !tk.u){ res.status(404).json({ ok: false, error: "dead-link" }); return; }
+    try{
+      const [data, who] = await Promise.all([studentData(tk.t, tk.s, tk.u), body.profile ? me(tk.t, tk.s).catch(() => null) : null]);
+      res.status(200).json({ ok: true, source: "oauth", items: data.items, grades: data.grades, sections: data.sections,
+        profile: who, fetchedAt: new Date().toISOString() });
+    }catch(e){
+      if(e.status === 401 || e.status === 403){ res.status(404).json({ ok: false, error: "dead-link" }); return; }
+      console.error("schoology data failed:", e.status || "", String(e.message || "").slice(0, 160));
+      res.status(502).json({ ok: false, error: "unreachable" });
+    }
+    return;
+  }
+
   const url = normalizeFeed(body && body.feed);
   if(!url){ res.status(400).json({ ok: false, error: "bad-link" }); return; }
 
