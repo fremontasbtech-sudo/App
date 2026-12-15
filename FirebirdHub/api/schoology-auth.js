@@ -13,8 +13,10 @@ import { configured, DOMAIN, tokenCall, me, seal, unseal } from "./_schoology/oa
 
 const COOKIE = "fh_sgy_rt";
 const HOME = "https://firebirdhub.vercel.app";
+// marker/build.mjs adds the review copy's addresses to this list when that project builds.
+const ALLOWED_ORIGINS = [HOME, "https://app-sigma-woad-53.vercel.app"];
 function okOrigin(o){
-  return o === HOME || o === "https://app-sigma-woad-53.vercel.app" ||
+  return ALLOWED_ORIGINS.includes(o) ||
     /^https:\/\/app-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o) ||
     /^https:\/\/firebirdhub-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o) ||
     /^http:\/\/localhost:\d{2,5}$/.test(o);

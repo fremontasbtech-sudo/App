@@ -4,7 +4,7 @@
 //   - copies the comment overlay to /marker-overlay.js and loads it on every page,
 //   (/api/marker lives in FirebirdHub/api/marker.js and is off unless env MARKER=on),
 //   - marks the copy noindex and "Review copy" in the tab title,
-//   - lets this copy's own address call /api/ask and /api/schoology.
+//   - lets this copy's own address call /api/ask, /api/schoology and /api/schoology-auth.
 // The real app (project "app") has no build command, so none of this reaches it.
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -28,7 +28,7 @@ for (const page of ["index.html", "teacher.html"]) {
 // The functions only answer the app's own origins; add this copy's addresses.
 const origins = [process.env.MARKER_ORIGIN, process.env.VERCEL_PROJECT_PRODUCTION_URL && "https://" + process.env.VERCEL_PROJECT_PRODUCTION_URL,
   process.env.VERCEL_URL && "https://" + process.env.VERCEL_URL].filter(Boolean);
-for (const fn of ["ask.js", "schoology.js"]) {
+for (const fn of ["ask.js", "schoology.js", "schoology-auth.js"]) {
   const file = path.join(APP, "api", fn);
   const js = await fs.readFile(file, "utf8").catch(() => null);
   if (!js || !origins.length) continue;
