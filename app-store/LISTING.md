@@ -248,13 +248,15 @@ Attach: a short screen recording of the Schoology connect flow (use a test stude
 
 ---
 
+**Schoology sign-in and grades are not in iPhone v1.** The web app has code for both (hidden until the district issues a key); on iPhone that code is switched off (`SGY_OAUTH` is false when `NATIVE`), so students only paste a calendar link. Before any iPhone version turns sign-in on, redo these: the privacy label (section 9: name, email, user ID, and grades and assignments if they reach our server beyond one request), the "no sign-in" lines in these review notes and the description, the website's Privacy page, a demo account or recording for App Review, in-app sign-out and data removal, and guideline 4.8 (login services). The district's approval has to cover the iPhone app too.
+
 ## 12. Screenshot shot list
 
 Required size: **6.9-inch iPhone, 1320 x 2868 portrait** (PNG or JPEG, no transparency, 1 to 10 images). Apple scales these down for smaller iPhones. iPad screenshots aren't needed if the app is set to iPhone only.
 
 How to take them: iPhone 17 Pro Max simulator (or another 6.9-inch model), app in English, the device clock set to a regular A day morning during school (for example a Tuesday in January 2027 at 9:40 AM), status bar cleaned with `xcrun simctl status_bar booted override --time 9:41 --batteryLevel 100 --cellularBars 4`. Use "Welcome, Firebird" (no real student name), no real Schoology data (use a test feed or a staged list), and no student faces. Captions go in a band above the phone screen, in the app's own style: paper background `#FBF6EC`, ink text `#271510`, Barlow Condensed, cardinal accent `#8F1106`, square corners, no gradients.
 
-**Done 2026-12-11:** 8 finished screenshots, 1320 x 2868, in `app-store/screenshots/` (upload in this order; `raw/` holds the plain simulator captures, `All 8 screenshots, preview.jpg` is a contact sheet, don't upload it). Taken on the iPhone 18 Pro Max simulator, status bar 9:41, Friday Dec 11 data, "Welcome, Firebird", no student names, faces or Schoology data.
+**Done 2026-12-15 (replaces the 2026-12-11 set, which had the wrong fonts):** 8 finished screenshots, 1320 x 2868, in `app-store/screenshots/` (upload in this order; `raw/` holds the plain simulator captures, `All 8 screenshots, preview.jpg` is a contact sheet, don't upload it). Taken from App efd12f9 on a fresh iPhone 18 Pro Max simulator, status bar set to the real time (1:04), Tuesday Dec 15 data, "Welcome, Firebird", no student names, faces or Schoology data. Use a fresh simulator for retakes, because the usual one can hold a real student's Schoology calendar.
 
 | # | File | Screen |
 |---|---|---|

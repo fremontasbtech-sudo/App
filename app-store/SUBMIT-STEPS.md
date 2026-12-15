@@ -1,6 +1,6 @@
 # Firebird Hub: steps to submit to the App Store
 
-Written 2026-12-11 10:10 PT. The app, the website pages, the screenshots and every listing field are ready (App 1efb379, website 2d2b6bc). What is left needs an adult Apple account holder, because Apple only lets an adult with legal authority publish, sign and accept agreements. Each step says who does it. Paste-ready text for every field is in `LISTING.md` (section numbers below).
+Written 2026-12-11 10:10 PT, updated 2026-12-15 13:05 PT (screenshots retaken, one combined district letter). The app, the website pages, the screenshots and every listing field are ready (App 1efb379, website 2d2b6bc). What is left needs an adult Apple account holder, because Apple only lets an adult with legal authority publish, sign and accept agreements. Each step says who does it. Paste-ready text for every field is in `LISTING.md` (section numbers below).
 
 ---
 
@@ -8,9 +8,7 @@ Written 2026-12-11 10:10 PT. The app, the website pages, the screenshots and eve
 
 Pick one. Option A is strongly better, because App Review rejects apps that use a school's name and logo when an unrelated person publishes them (guideline 5.2.1).
 
-**A. The district publishes it (recommended).** Fremont Union High School District already has an Apple developer account: it publishes the "Lynbrook High School" app (seller id 1444934578). Ask the ASB advisor to send this to the district's technology office:
-
-> Fremont High's ASB has built Firebird Hub, a free student app with the bell schedule, events, sports, spirit points and clubs. It's ready for App Store review and has no ads, accounts, tracking or AI. Could the district publish it under its existing Apple developer account (the one that publishes the Lynbrook High School app), as an Unlisted app, and add our advisor as an App Manager in App Store Connect? The privacy policy is at https://www.fremontasb.org/privacy. Everything else, including the build, is prepared.
+**A. The district publishes it (recommended).** Fremont Union High School District already has an Apple developer account: it publishes the "Lynbrook High School" app (seller id 1444934578). The request to the district is one letter that also covers the Schoology key, because both go to the same people: `Not on Drive/Reference/District request - Firebird Hub.md`. Nothing has been sent; Abir gives it to the ASB advisor when he is ready.
 
 Then the district's Account Holder adds the advisor as **App Manager** (App Store Connect > Users and Access). Apple's minimum age for App Store Connect users isn't clear, so plan on the advisor doing the uploads.
 
