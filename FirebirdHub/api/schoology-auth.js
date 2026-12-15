@@ -7,6 +7,8 @@
  * GET /api/schoology-auth?oauth_token=…   (Schoology sends the student back here)
  *   → trades the request token for the student's access token, seals it, and returns to the app
  *     at <origin>/#sgyauth=<sealed>. On failure: <origin>/#sgyautherr=<denied|setup|failed|expired>.
+ * GET /api/schoology-auth?ready=1
+ *   → { ready: true|false }: whether a Schoology API key is set. The app shows the button only then.
  * Nothing about the student is stored on the server.
  */
 import { configured, DOMAIN, tokenCall, me, seal, unseal } from "./_schoology/oauth.js";
@@ -46,6 +48,8 @@ export default async function handler(req, res){
   if(req.method !== "GET"){ res.status(405).json({ ok: false, error: "GET only" }); return; }
   const self = selfOrigin(req), secure = self.startsWith("https:");
   const q = req.query || {};
+
+  if(q.ready){ res.setHeader("Cache-Control", "no-store"); res.status(200).json({ ready: configured() }); return; }
 
   if(q.start){
     const ret = okOrigin(String(q.return || "")) ? String(q.return) : self;

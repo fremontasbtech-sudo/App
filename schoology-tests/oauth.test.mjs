@@ -87,4 +87,13 @@ assert(b.grades.length === 2, "two classes graded");
 
 r = mockRes(); await data({ method: "POST", headers: {}, body: { token: token.slice(0, -4) + "AAAA" } }, r);
 assert(r.statusCode === 404 && r.body.error === "dead-link", "tampered token rejected");
+
+// The app shows "Sign in with Schoology" only when the server says a key is set.
+r = mockRes(); await auth({ method: "GET", query: { ready: "1" }, headers: host }, r);
+assert(r.statusCode === 200 && r.body.ready === true && !JSON.stringify(r.body).includes("ck"), "ready: true with a key, and the key isn't in the answer");
+delete process.env.SCHOOLOGY_KEY;
+r = mockRes(); await auth({ method: "GET", query: { ready: "1" }, headers: host }, r);
+assert(r.body.ready === false, "ready: false without a key");
+r = mockRes(); await auth({ method: "GET", query: { start: "1" }, headers: host }, r);
+assert(/sgyautherr=setup/.test(r.headers.location), "start without a key goes back with setup");
 console.log(JSON.stringify(b.grades[0], null, 0).slice(0, 300));

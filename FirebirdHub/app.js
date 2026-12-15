@@ -2336,8 +2336,21 @@ const SGY_FEED_RE = /^(?:webcal|https?):\/\/[a-z0-9-]+\.schoology\.com\/calendar
 let sgy = null;            // { email, feed | token, items, grades, fetchedAt, dead }
 // Sign in with Schoology (three-legged OAuth, like Bessy/StudyBuddy): web only. The iOS app keeps
 // the iCal link, since its web view can't take the redirect back from Schoology.
-const SGY_OAUTH = !NATIVE;
+// It only shows once the server holds a Schoology API key (/api/schoology-auth?ready=1); until then
+// students connect with the calendar link. The last answer is remembered so the button doesn't flicker.
+const SGY_READY_KEY = "fh_sgy_ready_v1";
+let SGY_OAUTH = !NATIVE && (!!SGY_RETURN || (function(){ try{ return localStorage.getItem(SGY_READY_KEY)==="1"; }catch(e){ return false; } })());
 const SGY_AUTH_URL = API_BASE + "/api/schoology-auth?start=1";
+async function sgyCheckReady(){
+  if(NATIVE || SGY_RETURN) return;
+  try{
+    const r = await fetch("/api/schoology-auth?ready=1");
+    const j = r.ok ? await r.json() : null;
+    if(!j || typeof j.ready!=="boolean") return;
+    try{ localStorage.setItem(SGY_READY_KEY, j.ready ? "1" : "0"); }catch(e){}
+    if(j.ready !== SGY_OAUTH){ SGY_OAUTH = j.ready; refreshSigninDialog(); renderSchoology(); }
+  }catch(e){}
+}
 let sgyBusy = false, sgyLastTry = 0, sgyFilter = "all", sgyQuery = "", sgyShowAll = false;
 let sgyStepMsg = { text:"", bad:false };
 let sgyAuthMsg = "";       // why "Sign in with Schoology" didn't finish
@@ -3004,6 +3017,7 @@ async function sgyFinishOAuth(ret){
 }
 _loadSignin(); sgyLoad(); applySignedInUI(); initGoogleSignin(); renderSchoology();
 if(SGY_RETURN) sgyFinishOAuth(SGY_RETURN); else sgyRefresh(false);
+sgyCheckReady();
 
 /* =====================================================
    Home hero: a greeting with the student's first name (from Google sign-in), today's date,
