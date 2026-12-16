@@ -4,7 +4,7 @@ The whole backend is one Google Apps Script attached to one Google Sheet. It's f
 
 **Your sheet already exists** — it was created in your Google Drive:
 https://docs.google.com/spreadsheets/d/1ijHJzX7kOimDlvVpNmTJJPKmnW0cbVAp4RuY1xM-4ts/edit
-(named "Firebird Hub Data", owned by abirpogo421@gmail.com — move it to the ASB account later if you want.)
+(named "Firebird Hub Data", owned by the ASB Tech Google account since 2026-12-15.)
 
 ## Deploy (once)
 
@@ -33,6 +33,8 @@ A separate app just for staff, hosted at `<your-site>/teacher.html` when you dra
 Sync: paste the SAME `/exec` URL into `API_URL` at the top of teacher.html. Then a grant from the console lands in the sheet, and the student's card in the main app shows the new balance on its next refresh — that's the sync loop. In demo mode (no URL), the console is fully testable on its own: **Load test student**, PIN **2627**, balances tracked in-session.
 
 ## Google sign-in (real)
+
+**Already set up.** Since 2026-12-15 the app uses the client "Firebird Hub app" in the Google Cloud project "Fremont ASB Website". If the app gets a new web address, add it to that client's Authorized JavaScript origins. The steps below are only for starting over.
 
 The app has Google Identity Services wired in. To turn it on:
 

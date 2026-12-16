@@ -6,7 +6,7 @@ Paste this into the Claude chat that controls the **website** (`fremontasb-site`
 
 ## The single source of truth: one Google Sheet
 
-**"Firebird Hub — Events (26-27)"** — ID `11Pm2zUc_O40E0oTZekYvsD_D8FenH9s7PiJ43m7JCH0` (owned by abirpogo421@gmail.com, shared "anyone with link → Viewer"). Everything the app shows about events and sports comes from this one sheet. The website should read the **same sheet** so both surfaces match.
+**"Firebird Hub — Events (26-27)"** — ID `11Pm2zUc_O40E0oTZekYvsD_D8FenH9s7PiJ43m7JCH0` (owned by the ASB Tech Google account since 2026-12-15; private, never turn on link sharing). Everything the app shows about events and sports comes from this one sheet. The website should read the **same sheet** so both surfaces match.
 
 Read any tab as CSV (no key, public), e.g.:
 ```
@@ -33,7 +33,7 @@ Add `&_cb=<timestamp>` to bypass gviz's ~5-min cache when you need it fresh.
 - **Senior nights** (badged): Football Oct 22 (vs Los Altos), Field Hockey Oct 26, Girls Tennis Oct 29.
 
 ### Where the Sports tab comes from (for further updates)
-- An Apps Script, **`SportsSync.gs`**, writes the Sports tab on a 3-hour trigger. It embeds the full posted season (fall + winter) and merges **live scores** from the athletics feed. It lives in the abirpogo421 Apps Script project alongside `FeaturedEvents.gs`. (An older rogue "Untitled project" that wrote the tab in a different format has been deleted — do not recreate a second sports writer; two scripts fighting over the `Sports` tab is what caused earlier chaos.)
+- An Apps Script, **`SportsSync.gs`**, writes the Sports tab on a 3-hour trigger. It embeds the full posted season (fall + winter) and merges **live scores** from the athletics feed. It lives in the ASB Tech Apps Script project "ASB sports sync (writes the Sports tab)", bound to the Events sheet. (An older rogue "Untitled project" that wrote the tab in a different format has been deleted — do not recreate a second sports writer; two scripts fighting over the `Sports` tab is what caused earlier chaos.)
 - **Athletics feed** (games + scores, JSONP): `https://script.google.com/macros/s/AKfycby_2RTRuFEiIRdoNQtzbuUQzSGCGJ3G_p7CxNrqcqOcQiPk268kXu63uLf21GIT5RfQ/exec?view=results`
 - **Athletics site** (schedules, rosters, register, shop, boosters, contact): `https://www.fremonthsathletics.org` and per-sport pages `.../<slug>`.
 
