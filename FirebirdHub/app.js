@@ -10,7 +10,7 @@ const CONFIG = {
   // "submissions open during spirit weeks" instead). Setting it brings the form back.
   apiUrl: "",
   // Paste the school Google OAuth client ID to enable real sign-in.
-  googleClientId: "406202107849-qqtk7fth5t3qu1en1kitjr6il1oh5t7f.apps.googleusercontent.com"
+  googleClientId: "276898272987-3ochuui26f5377e3mmmjcg39quki6ukk.apps.googleusercontent.com"
 };
 
 /* Spirit Wear dress-up days. The submit form (with the Fit Check) shows only while
