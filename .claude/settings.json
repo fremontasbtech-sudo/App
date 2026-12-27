@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_REMOTE\" = \"true\" ] || exit 0; git config --global user.name fremontasbtech-sudo; git config --global user.email 320788734+fremontasbtech-sudo@users.noreply.github.com; cd \"$CLAUDE_PROJECT_DIR\" && git config user.name fremontasbtech-sudo && git config user.email 320788734+fremontasbtech-sudo@users.noreply.github.com; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}
