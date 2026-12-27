@@ -1,31 +1,60 @@
 /**
- * Firebird Hub - Sports auto-sync (self-contained, full season, formatted)
- * Builds the "Sports" tab of THIS spreadsheet. Practices excluded.
- * PUSH TO APP: type y in a game's push cell to feature it (survives refreshes).
- * SENIOR NIGHTS: color a game's row RED in the Sports tab and it is registered
- * as a senior night (badge shows in the app); your red survives refreshes.
- * SCORES: syncScores runs every 5 min (hourly outside 2 PM to midnight PT) and
- * rewrites only the score + section cells from the fremontathletics.org results
- * feed, so a posted score reaches the site and app within minutes. The full
- * rebuild (syncSports) still runs every 3 h for schedule changes.
+ * Firebird Hub - Sports auto-sync (every sport, full season, formatted)
+ * Builds the "Sports" tab of the Events spreadsheet. The website and the app read
+ * dates, scores, senior nights and pinned games from that tab and nowhere else.
+ *
+ * WHERE THE GAMES COME FROM (the same rules for every sport and season)
+ *  1. Each team's own schedule sheet, the ones fremontathletics.org shows. The list
+ *     of teams is read from that site's fhs-schedule.js. The Notes column carries the
+ *     final score ("W 20-12 (1-0)") and "Senior Night".
+ *  2. The athletics results feed, only for a score the team sheet doesn't have. It
+ *     covers one season at a time and is empty between seasons.
+ *  3. What the tab already says. A source that is empty, partial or down never
+ *     removes a score, a flag or a team: the tab keeps what it had.
+ *
+ * PUSH TO APP: type y in a game's push cell to feature it (survives refreshes, and
+ * follows the game if its date moves).
+ * SENIOR NIGHTS: the "Senior Night" note in the team sheets. Color a game's row RED to add one by hand.
+ * syncSports (every 3 h) rewrites the tab. syncScores (every 5 min, hourly outside
+ * 2 PM to midnight PT) only fills the section and score cells.
+ * Column Q says when each ran and names any source that could not be read.
  * Run setupSportsSync once, then setupScoreSync once, from the editor.
+ * Tests: node backend/tests/sports-sync.test.mjs
  */
 var SPORTS_TAB = "Sports";
 var EVENTS_ID  = "11Pm2zUc_O40E0oTZekYvsD_D8FenH9s7PiJ43m7JCH0";
 var RESULTS_ENDPOINT = "https://script.google.com/macros/s/AKfycby_2RTRuFEiIRdoNQtzbuUQzSGCGJ3G_p7CxNrqcqOcQiPk268kXu63uLf21GIT5RfQ/exec?view=results";
+var DIRECTORY_URL = "https://fremontathletics.org/fhs-schedule.js";
 
-// Senior nights from fremontathletics.org (each team schedule sheet, Notes = "Senior Night"), checked 2026-10-10; Cross Country moved to 10-29 6 PM, Lynbrook Invite (Abir, 2026-10-19).
-// level marks only that game; leave level out to mark every level that day.
-var SENIOR_NIGHTS = [
-  { sport:"Cross Country",    date:"2026-10-29", level:"JV/Varsity" },
-  { sport:"Football",         date:"2026-10-22", level:"Varsity" },
-  { sport:"Girls Volleyball", date:"2026-10-19", level:"Varsity" },
-  { sport:"Boys Water Polo",  date:"2026-10-22", level:"Varsity" },
-  { sport:"Girls Water Polo", date:"2026-10-22", level:"Varsity" },
-  { sport:"Flag Football",    date:"2026-10-26", level:"Varsity" },
-  { sport:"Field Hockey",     date:"2026-10-28", level:"Varsity" },
-  { sport:"Girls Tennis",     date:"2026-10-29", level:"Varsity" },
-  { sport:"Wrestling",        date:"2027-01-21" }
+// Details the team sheets have wrong, by sport and date (add level for one game only). Any column can
+// be set here, including senior:true or senior:false. Clear last year's lines every August.
+var CORRECTIONS = [
+  { sport:"Cross Country", date:"2026-10-29", time:"6:00 PM", location:"Lynbrook Track" } // Abir, 2026-10-19
+];
+
+// Used only if fremontathletics.org's own team list can't be read. Copied 2026-12-26.
+var TEAMS = [
+  { name:"Cross Country", id:"1WytTXScEVlwfqdT-9pMlJbl3eK1WOEeKg3o8Gy_9cJg", tab:"Schedule", season:"fall" },
+  { name:"Field Hockey", id:"1L26ZHprpyEjx3U2oSQ1Ki1Sk91T9fwuruqr-YMZfkgc", tab:"Schedule", season:"fall" },
+  { name:"Flag Football", id:"1wo1eGbnBVKa6K67zphLBk4ygJhJnlZ40vCjjYy-qf_s", tab:"Schedule", season:"fall" },
+  { name:"Football", id:"1wqV9k2KxeAAILTziv-3c2bZvW3BA3iS8yTdOAxDmBtw", tab:"Schedule", season:"fall" },
+  { name:"Girls Tennis", id:"1RAnIPoBEvA4hwVEC2uOyF7z4D3lGGFaM-6eSvCzXG7k", tab:"Schedule", season:"fall" },
+  { name:"Girls Volleyball", id:"1CLuWL6RhGT3mGrTLjzIqnwKLoxfGzEQl-qaEw0QGteM", tab:"Schedule", season:"fall" },
+  { name:"Boys Water Polo", id:"1NproAtqnvxQSqkGEQAkRnsNSKAmZuaS7c9L2b9OFo4E", tab:"Schedule", season:"fall" },
+  { name:"Girls Water Polo", id:"1c6SvQNnFaQstzG7OfIab7zJp26J3mw6G0mX4F-lGg0o", tab:"Schedule", season:"fall" },
+  { name:"Boys Basketball", id:"1Rg0AabmiU4lXzIfCPjZAWJ-q_sNK2qWhhymj5TyQIQY", tab:"Schedule", season:"winter" },
+  { name:"Girls Basketball", id:"1MxIThHBhRnRR_mokkFyFEKq4sobMUxbtuxZKr_Ptyg0", tab:"Schedule", season:"winter" },
+  { name:"Boys Soccer", id:"1sk78FWPrWlecEZGeiWub3BJFUQAvL1NXZpi_4pfEkUY", tab:"Schedule", season:"winter" },
+  { name:"Girls Soccer", id:"1-cDp-2cwGUd9ymC_rRgRGxdsmaiUKpNk3IXOy09muPk", tab:"Schedule", season:"winter" },
+  { name:"Wrestling", id:"13z-CCkvOemfQTmZAYLQ1u_sR38IPZucPA704JnbKs00", tab:"Schedule", season:"winter" },
+  { name:"Badminton", id:"1rlp778IYRF8fyuTsEWeunkbaw4lYLIsEwwyHcp8kRUo", tab:"Schedule", season:"spring" },
+  { name:"Baseball", id:"1iTWFYgei0QOd424fKKYvqKSIRO0N3jgcT75ujQRMu68", tab:"Schedule", season:"spring" },
+  { name:"Golf", id:"1DyekHDGELy3YnqAT6xT6INImPSy5FQv_SJbmQhigLHk", tab:"Schedule", season:"spring" },
+  { name:"Softball", id:"1nJHRAE_LtIIFIQtQl7d7WpnZj9y0ZZpLgCR9GvJRHKo", tab:"Schedule", season:"spring" },
+  { name:"Swimming and Diving", id:"1Nqh_BEY_cGsvzo9kqLwS7vmKPK_YzxehJJUa0saSlCQ", tab:"Schedule", season:"spring" },
+  { name:"Boys Tennis", id:"1qUsasiepEGujJvJYHke0vVdLz5PnNTC4jzMzK52PrKg", tab:"Schedule", season:"spring" },
+  { name:"Track and Field", id:"1L1BmJ5Fm_LMuGPvFIVlSjDnzw4QWRmdPXnvhmSstaCo", tab:"Schedule", season:"spring" },
+  { name:"Boys Volleyball", id:"1BLZwvY7ebk7Ld_r2gyFhkKMxVV62uwyDvh0YAHmaoXU", tab:"Schedule", season:"spring" }
 ];
 
 var SEASONS = [
@@ -36,17 +65,18 @@ var SEASONS = [
 
 var C_BANNER_BG="#8F1106", C_BANNER_FG="#FFFFFF";
 var C_HEAD_BG="#FFC91F",   C_HEAD_FG="#271510";
-var C_SENIOR="#F4C7C3",    C_PUSH="#B6D7A8", C_PUSHCELL="#FFF2CC", C_WHITE="#FFFFFF";
+var C_SENIOR="#F4C7C3", C_PICKED="#F4C7C4", // picked = a row a person colored red; the shade is how the next run knows
+        C_PUSH="#B6D7A8", C_PUSHCELL="#FFF2CC", C_WHITE="#FFFFFF";
 
 var HEADER = ["push","sport","date","day","time","level","homeAway","opponent","location","type","kind","section","score","seniorNight","title"];
 var NCOLS = HEADER.length;
 var PUSH_COL = 1; // column A
+var LOW_WINS = /golf|cross country/i; // the lower score wins, so "W 23-32" is already in order
 var SCORE_EVERY_MIN = 5;          // trigger interval for syncScores
+var PATIENCE_MS = 2*24*3600*1000;  // how long a sheet that lost games is doubted
 var GAME_HOURS = [14, 24];        // PT hours when every run checks; outside them, at most hourly
 
-// Games from the fremontathletics.org team schedule sheets (practices left out), checked 2026-10-10.
-var SCHED = 'Boys Basketball	2026-11-16	5:30 PM	JV	Home	Los Gatos	Fremont	SCRIMMAGE\nBoys Basketball	2026-11-16	7:00 PM	Varsity	Home	Los Gatos	Fremont	SCRIMMAGE\nBoys Basketball	2026-11-19	7:00 PM	Varsity	Away	Milpitas	Milpitas	\nBoys Basketball	2026-11-28	5:30 PM	JV	Home	Santa Teresa	Fremont	Non-league\nBoys Basketball	2026-11-28	7:00 PM	Varsity	Home	Santa Teresa	Fremont	Non-league\nBoys Basketball	2026-11-30	5:30 PM	JV	Home	Mitty	Fremont	Non-league\nBoys Basketball	2026-12-02	4:00 PM	JV	Away	St Francis	St Francis	Non-league\nBoys Basketball	2026-12-08	5:30 PM	JV	Away	Homestead	Homestead	Non-league\nBoys Basketball	2026-12-08	7:00 PM	Varsity	Away	Homestead	Homestead	Non-league\nBoys Basketball	2026-12-12	1:30 PM	Varsity	Away	Piedmont Hills	Piedmont Hills	Non-league\nBoys Basketball	2026-12-12	12:00 PM	JV	Away	Piedmont Hills	Piedmont Hills	Non-league\nBoys Basketball	2026-12-17	7:00 PM	Varsity	Home	Fremont Tournament	Fremont	TOURNAMENT\nBoys Basketball	2026-12-22	5:30 PM	JV	Home	Lynbrook	Fremont	Non-league\nBoys Basketball	2026-12-22	7:00 PM	Varsity	Home	Lynbrook	Fremont	Non-league\nBoys Basketball	2027-01-05	5:30 PM	JV	Away	MacDonald	MacDonald	League\nBoys Basketball	2027-01-05	7:00 PM	Varsity	Away	MacDonald	MacDonald	League\nBoys Basketball	2027-01-06	5:30 PM	JV	Home	Cupertino	Fremont	League\nBoys Basketball	2027-01-06	7:00 PM	Varsity	Home	Cupertino	Fremont	League\nBoys Basketball	2027-01-08	4:30 PM	JV	Away	Monta Vista	Monta Vista	League\nBoys Basketball	2027-01-08	7:45 PM	Varsity	Away	Monta Vista	Monta Vista	League\nBoys Basketball	2027-01-13	5:30 PM	JV	Home	Wilcox	Fremont	League\nBoys Basketball	2027-01-13	7:00 PM	Varsity	Home	Wilcox	Fremont	League\nBoys Basketball	2027-01-15	3:00 PM	JV	Away	Los Altos	Los Altos	League\nBoys Basketball	2027-01-15	7:45 PM	Varsity	Away	Los Altos	Los Altos	League\nBoys Basketball	2027-01-20	5:30 PM	JV	Home	Santa Clara	Fremont	League\nBoys Basketball	2027-01-20	7:00 PM	Varsity	Home	Santa Clara	Fremont	League\nBoys Basketball	2027-01-22	4:30 PM	JV	Home	Saratoga	Fremont	League\nBoys Basketball	2027-01-22	7:45 PM	Varsity	Home	Saratoga	Fremont	League\nBoys Basketball	2027-01-27	5:30 PM	JV	Away	Cupertino	Cupertino	League\nBoys Basketball	2027-01-27	7:00 PM	Varsity	Away	Cupertino	Cupertino	League\nBoys Basketball	2027-01-29	3:00 PM	JV	Home	Monta Vista	Fremont	League\nBoys Basketball	2027-01-29	7:45 PM	Varsity	Home	Monta Vista	Fremont	League\nBoys Basketball	2027-02-03	5:30 PM	JV	Away	Wilcox	Wilcox	League\nBoys Basketball	2027-02-03	7:00 PM	Varsity	Away	Wilcox	Wilcox	League\nBoys Basketball	2027-02-05	4:30 PM	JV	Home	Los Altos	Fremont	League\nBoys Basketball	2027-02-05	7:45 PM	Varsity	Home	Los Altos	Fremont	League\nBoys Basketball	2027-02-10	5:30 PM	JV	Away	Santa Clara	Santa Clara	League\nBoys Basketball	2027-02-10	7:00 PM	Varsity	Away	Santa Clara	Santa Clara	League\nBoys Basketball	2027-02-12	3:00 PM	JV	Away	Saratoga	Saratoga	League\nBoys Basketball	2027-02-12	7:45 PM	Varsity	Away	Saratoga	Saratoga	League\nBoys Basketball	2027-02-15	7:00 PM	JV	Home	MacDonald	Fremont	League\nBoys Basketball	2027-02-16	7:00 PM	Varsity	Home	MacDonald	Fremont	League\nBoys Basketball	2026-12-01		Varsity	Away	Westmont Tournament	Westmont	TOURNAMENT\nBoys Basketball	2026-12-28		JV		Wilcox JV Tournament		TOURNAMENT\nBoys Basketball	2027-02-02	5:30 PM	JV	Home	Los Altos	Fremont	League\nBoys Basketball	2027-02-02	7:00 PM	Varsity	Home	Los Altos	Fremont	League\nBoys Basketball	2027-02-19		Varsity		CCS Playoffs	TBA	Playoffs\nBoys Soccer	2026-12-03	4:00 PM	JV	Home	Overfelt	Fremont	TOURNAMENT\nBoys Soccer	2026-12-03	6:00 PM	Varsity	Home	Overfelt	Fremont	TOURNAMENT\nBoys Soccer	2026-12-15	4:00 PM	JV	Home	Gilroy	Fremont	TOURNAMENT\nBoys Soccer	2026-12-15	6:00 PM	Varsity	Home	Gilroy	Fremont	TOURNAMENT\nBoys Soccer	2026-12-01	6:00 PM	Varsity	Home	Bellarmine	Fremont	TOURNAMENT\nBoys Soccer	2026-12-10	5:00 PM	Varsity	Away	The King\'s Academy	The King\'s Academy	SCRIMMAGE\nBoys Soccer	2026-12-12	2:00 PM	JV	Home	Homestead	Fremont	TOURNAMENT\nBoys Soccer	2026-12-12	4:00 PM	Varsity	Home	Homestead	Fremont	TOURNAMENT\nBoys Soccer	2027-01-05	4:00 PM	JV	Away	Milpitas	Milpitas	League\nBoys Soccer	2027-01-05	6:00 PM	Varsity	Away	Milpitas	Milpitas	League\nBoys Soccer	2027-01-07	5:00 PM	JV	Home	Monta Vista	Fremont	League\nBoys Soccer	2027-01-07	7:00 PM	Varsity	Home	Monta Vista	Fremont	League\nBoys Soccer	2027-01-12	5:00 PM	JV	Away	Gunn	Gunn	League\nBoys Soccer	2027-01-12	7:00 PM	Varsity	Away	Gunn	Gunn	League\nBoys Soccer	2027-01-14	5:00 PM	JV	Home	Cupertino	Fremont	League\nBoys Soccer	2027-01-14	7:00 PM	Varsity	Home	Cupertino	Fremont	League\nBoys Soccer	2027-01-19	4:00 PM	JV	Away	Macdonald	Macdonald	League\nBoys Soccer	2027-01-19	6:00 PM	Varsity	Away	Macdonald	Macdonald	League\nBoys Soccer	2027-01-21	5:00 PM	JV	Home	Lynbrook	Fremont	League\nBoys Soccer	2027-01-21	7:00 PM	Varsity	Home	Lynbrook	Fremont	League\nBoys Soccer	2027-01-23	4:00 PM	JV	Away	Saratoga	Saratoga	League\nBoys Soccer	2027-01-23	6:00 PM	Varsity	Away	Saratoga	Saratoga	League\nBoys Soccer	2027-01-26	5:00 PM	JV	Home	Milpitas	Fremont	League\nBoys Soccer	2027-01-26	7:00 PM	Varsity	Home	Milpitas	Fremont	League\nBoys Soccer	2027-01-28	5:00 PM	JV	Away	Monta Vista	Monta Vista	League\nBoys Soccer	2027-01-28	7:00 PM	Varsity	Away	Monta Vista	Monta Vista	League\nBoys Soccer	2027-02-02	5:00 PM	JV	Home	Gunn	Fremont	League\nBoys Soccer	2027-02-02	7:00 PM	Varsity	Home	Gunn	Fremont	League\nBoys Soccer	2027-02-04	5:00 PM	JV	Away	Cupertino	Cupertino	League\nBoys Soccer	2027-02-04	7:00 PM	Varsity	Away	Cupertino	Cupertino	League\nBoys Soccer	2027-02-09	5:00 PM	JV	Home	Macdonald	Fremont	League\nBoys Soccer	2027-02-09	7:00 PM	Varsity	Home	Macdonald	Fremont	League\nBoys Soccer	2027-02-11	5:00 PM	JV	Away	Lynbrook	Lynbrook	League\nBoys Soccer	2027-02-11	7:00 PM	Varsity	Away	Lynbrook	Lynbrook	League\nBoys Soccer	2027-02-16	5:00 PM	JV	Home	Saratoga	Fremont	League\nBoys Soccer	2027-02-16	7:00 PM	Varsity	Home	Saratoga	Fremont	League\nBoys Water Polo	2026-09-08	6:30 PM	Varsity	Away	Saratoga	Saratoga	League\nBoys Water Polo	2026-09-08	7:45 PM	JV	Away	Saratoga	Saratoga	League\nBoys Water Polo	2026-09-10	4:15 PM	JV	Home	Santa Clara	Fremont Pool	League\nBoys Water Polo	2026-09-10	5:15 PM	Varsity	Home	Santa Clara	Fremont Pool	League\nBoys Water Polo	2026-09-15	6:30 PM	Varsity	Away	Lynbrook	Lynbrook	League\nBoys Water Polo	2026-09-15	7:45 PM	JV	Away	Lynbrook	Lynbrook	League\nBoys Water Polo	2026-09-17	4:15 PM	JV	Home	Cupertino	Fremont Pool	League\nBoys Water Polo	2026-09-17	5:15 PM	Varsity	Home	Cupertino	Fremont Pool	League\nBoys Water Polo	2026-09-19	10:15 AM	JV	Home	American	Fremont Pool	Non-league\nBoys Water Polo	2026-09-19	11:30 AM	Varsity	Home	American	Fremont Pool	Non-league\nBoys Water Polo	2026-09-22	5:00 PM	JV	Away	Wilcox	Peterson Middle School	League\nBoys Water Polo	2026-09-22	6:00 PM	Varsity	Away	Wilcox	Peterson Middle School	League\nBoys Water Polo	2026-09-24	4:15 PM	JV	Home	Monta Vista	Fremont Pool	League\nBoys Water Polo	2026-09-24	5:15 PM	Varsity	Home	Monta Vista	Fremont Pool	League\nBoys Water Polo	2026-09-29	6:30 PM	Varsity	Away	Mt. View	Mt. View	League\nBoys Water Polo	2026-09-29	7:45 PM	JV	Away	Mt. View	Mt. View	League\nBoys Water Polo	2026-10-01	4:15 PM	JV	Away	Santa Clara	MacDonald	League\nBoys Water Polo	2026-10-01	5:15 PM	Varsity	Away	Santa Clara	MacDonald	League\nBoys Water Polo	2026-10-06	6:30 PM	Varsity	Home	Lynbrook	Fremont Pool	League\nBoys Water Polo	2026-10-06	7:45 PM	JV	Home	Lynbrook	Fremont Pool	League\nBoys Water Polo	2026-10-08	4:15 PM	JV	Home	Cupertino	Fremont Pool	League\nBoys Water Polo	2026-10-08	5:15 PM	Varsity	Home	Cupertino	Fremont Pool	League\nBoys Water Polo	2026-10-13	6:30 PM	Varsity	Home	Wilcox	Fremont Pool	League\nBoys Water Polo	2026-10-13	7:45 PM	JV	Home	Wilcox	Fremont Pool	League\nBoys Water Polo	2026-10-15	4:15 PM	JV	Away	Monta Vista	Monta Vista	League\nBoys Water Polo	2026-10-15	5:15 PM	Varsity	Away	Monta Vista	Monta Vista	League\nBoys Water Polo	2026-10-20	6:30 PM	Varsity	Home	Mt. View	Fremont Pool	League\nBoys Water Polo	2026-10-20	7:45 PM	JV	Home	Mt. View	Fremont Pool	League\nBoys Water Polo	2026-10-22	4:15 PM	JV	Home	Saratoga	Fremont Pool	League\nBoys Water Polo	2026-10-22	5:15 PM	Varsity	Home	Saratoga	Fremont Pool	League\nCross Country	2026-09-02	5:15 PM	JV/Varsity	Away	VS WILCOX	Baylands Park	SCRIMMAGE\nCross Country	2026-09-08	3:30 PM	JV/Varsity	Home	FIREBIRD XC INVITE	Fremont Track	\nCross Country	2026-09-19	8:00 AM	JV/Varsity	Away	TOM LEIKAN INVITE	Watsonville	\nCross Country	2026-09-23	3:15 PM	JV/Varsity	Away	SCVAL #1	Baylands Park	\nCross Country	2026-09-26	8:00 AM	JV/Varsity	Away	RAM INVITATIONAL	Westmoor High School	\nCross Country	2026-10-15	3:30 PM	JV/Varsity	Away	SCVAL #2	Crystal Springs	\nCross Country	2026-10-10	8:00 AM	JV/Varsity	Away	CRYSTAL SPRINGS INVITATIONAL	Crystal Springs	\nCross Country	2026-10-20	3:30 PM	JV/Varsity	Away	SCVAL #3	Baylands Park	\nCross Country	2026-10-29	6:00 PM	JV/Varsity	Away	Lynbrook Invite	Lynbrook Track	\nCross Country	2026-11-03	1:45 PM	JV/Varsity	Away	SCVAL LEAGUE FINALS	Crystal Springs	\nCross Country	2026-11-14		Varsity	Away	CCS FINALS	Crystal Springs	\nCross Country	2026-10-24		Varsity	Away	MT. SAC INVITATIONAL	Walnut	\nField Hockey	2026-09-03	4:00 PM	Varsity	Away	Presentation	Presentation	Non-league\nField Hockey	2026-09-09	4:00 PM	Varsity	Home	St. Francis	Fremont Soccer Field	League\nField Hockey	2026-09-09	5:15 PM	JV	Home	St. Francis	Fremont Soccer Field	League\nField Hockey	2026-09-11	4:00 PM	Varsity	Away	Lynbrook	Lynbrook	Non-league\nField Hockey	2026-09-11	5:15 PM	JV	Away	Lynbrook	Lynbrook	Non-league\nField Hockey	2026-09-14	4:00 PM	Varsity	Home	Valley Christian	Fremont Soccer Field	League\nField Hockey	2026-09-14	5:15 PM	JV	Home	Valley Christian	Fremont Soccer Field	League\nField Hockey	2026-09-16	4:00 PM	Varsity	Away	Cupertino	Cupertino	League\nField Hockey	2026-09-16	5:15 PM	JV	Away	Cupertino	Cupertino	League\nField Hockey	2026-09-18	4:00 PM	Varsity	Home	Homestead	Fremont Soccer Field	Non-league\nField Hockey	2026-09-18	5:15 PM	JV	Home	Homestead	Fremont Soccer Field	Non-league\nField Hockey	2026-09-21	4:00 PM	Varsity	Home	Los Altos	Fremont Soccer Field	League\nField Hockey	2026-09-21	5:15 PM	JV	Home	Los Altos	Fremont Soccer Field	League\nField Hockey	2026-09-23	4:00 PM	Varsity	Away	Prospect	Prospect	Non-league\nField Hockey	2026-09-23	5:15 PM	JV	Away	Prospect	Prospect	Non-league\nField Hockey	2026-09-24	3:30 PM	Varsity	Home	Bella Vista	Fremont Soccer Field	Non-league\nField Hockey	2026-09-24	4:45 PM	JV	Home	Bella Vista	Fremont Soccer Field	Non-league\nField Hockey	2026-09-28	4:00 PM	Varsity	Home	St. Ignatius	Fremont Soccer Field	League\nField Hockey	2026-09-28	5:15 PM	JV	Home	St. Ignatius	Fremont Soccer Field	League\nField Hockey	2026-09-30	4:00 PM	Varsity	Away	Homestead	Homestead	League\nField Hockey	2026-09-30	5:15 PM	JV	Away	Homestead	Homestead	League\nField Hockey	2026-10-02	3:30 PM	Varsity	Home	Carmel	Fremont Soccer Field	Non-league\nField Hockey	2026-10-02	4:45 PM	JV	Home	Carmel	Fremont Soccer Field	Non-league\nField Hockey	2026-10-05	4:00 PM	Varsity	Away	St. Francis	St. Francis	League\nField Hockey	2026-10-05	5:15 PM	JV	Away	St. Francis	St. Francis	League\nField Hockey	2026-10-07	4:00 PM	Varsity	Away	Valley Christian	Valley Christian	League\nField Hockey	2026-10-07	5:15 PM	JV	Away	Valley Christian	Valley Christian	League\nField Hockey	2026-10-14	3:30 PM	Varsity	Away	Los Altos	Los Altos	League\nField Hockey	2026-10-14	4:45 PM	JV	Away	Los Altos	Los Altos	League\nField Hockey	2026-10-16	3:30 PM	Varsity	Home	Cupertino	Fremont Soccer Field	League\nField Hockey	2026-10-16	4:45 PM	JV	Home	Cupertino	Fremont Soccer Field	League\nField Hockey	2026-10-19	3:30 PM	Varsity	Away	Palo Alto	Palo Alto	Non-league\nField Hockey	2026-10-19	4:45 PM	JV	Away	Palo Alto	Palo Alto	Non-league\nField Hockey	2026-10-21	3:30 PM	Varsity	Away	St. Ignatius	Fairmont Field	League\nField Hockey	2026-10-21	4:45 PM	JV	Away	St. Ignatius	Fairmont Field	League\nField Hockey	2026-10-28	4:45 PM	JV	Home	Homestead	Fremont Diesner Football Field	League\nField Hockey	2026-10-28	6:00 PM	Varsity	Home	Homestead	Fremont Diesner Football Field	League\nField Hockey	2026-08-27	4:00 PM	Varsity	Home	Santa Clara	Fremont Soccer Field	SCRIMMAGE\nField Hockey	2026-08-27	5:15 PM	JV	Home	Santa Clara	Fremont Soccer Field	SCRIMMAGE\nField Hockey	2026-08-28	4:00 PM	Varsity	Away	Cupertino	Cupertino	SCRIMMAGE\nField Hockey	2026-08-28	5:15 PM	JV	Away	Cupertino	Cupertino	SCRIMMAGE\nField Hockey	2026-09-01	4:00 PM	Varsity	Home	Monta Vista	Fremont Soccer Field	Non-league\nField Hockey	2026-09-01	5:15 PM	JV	Home	Monta Vista	Fremont Soccer Field	Non-league\nFlag Football	2026-09-04	4:15 PM	Varsity	Away	Prospect	Prospect High School	Non-league\nFlag Football	2026-09-09	5:15 PM	JV	Away	Gunn	Gunn	League\nFlag Football	2026-09-09	6:30 PM	Varsity	Away	Gunn	Gunn	League\nFlag Football	2026-09-14	4:15 PM	JV	Away	Mt. View	Mt. View	League\nFlag Football	2026-09-14	5:30 PM	Varsity	Away	Mt. View	Mt. View	League\nFlag Football	2026-09-16	4:15 PM	JV	Home	Monta Vista	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-09-16	5:30 PM	Varsity	Home	Monta Vista	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-09-21	4:15 PM	JV	Away	Cupertino	Cupertino	League\nFlag Football	2026-09-21	5:30 PM	Varsity	Away	Cupertino	Cupertino	League\nFlag Football	2026-09-23	4:15 PM	JV	Home	Homestead	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-09-23	5:30 PM	Varsity	Home	Homestead	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-09-28	4:15 PM	Varsity	Home	Lynbrook	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-09-30	4:15 PM	JV	Home	Prospect	Fremont Flag Football Field (Baseball Outfield)	Non-league\nFlag Football	2026-09-30	5:30 PM	Varsity	Home	MacDonald	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-10-02	7:00 PM	Varsity	Away	Gunderson	Gunderson	Non-league\nFlag Football	2026-10-05	4:15 PM	JV	Home	Mt. View	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-10-05	5:30 PM	Varsity	Home	Mt. View	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-10-07	4:15 PM	JV	Away	Monta Vista	Monta Vista	League\nFlag Football	2026-10-07	5:30 PM	Varsity	Away	Monta Vista	Monta Vista	League\nFlag Football	2026-10-12	4:15 PM	JV	Home	Cupertino	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-10-12	5:30 PM	Varsity	Home	Cupertino	Fremont Flag Football Field (Baseball Outfield)	League\nFlag Football	2026-10-14	4:15 PM	JV	Away	Homestead	Homestead	League\nFlag Football	2026-10-14	5:30 PM	Varsity	Away	Homestead	Homestead	League\nFlag Football	2026-10-19	5:30 PM	Varsity	Away	Lynbrook	Lynbrook	League\nFlag Football	2026-10-21	4:15 PM	JV	Away	MacDonald	MacDonald	League\nFlag Football	2026-10-21	5:30 PM	Varsity	Away	MacDonald	MacDonald	League\nFlag Football	2026-10-26	4:15 PM	JV	Away	Gunn	Stadium	League\nFlag Football	2026-10-26	5:30 PM	Varsity	Away	Gunn	Stadium	League\nFlag Football	2026-09-12	8:30 AM	Varsity	Away	Milpitas	Milpitas	TOURNAMENT\nFlag Football	2026-09-12	9:40 AM	Varsity	Away	Gunn	Milpitas	TOURNAMENT\nFlag Football	2026-09-12	1:40 PM	Varsity	Away	Marina	Milpitas	TOURNAMENT\nFlag Football	2026-09-12	2:50 PM	Varsity	Away	Gunn	Milpitas	TOURNAMENT\nFlag Football	2026-10-20	4:30 PM	JV/Varsity	Away	KIPP Esperanza	KIPP ESPERANZA EAST PALO ALTO	Non-league\nFootball	2026-09-04	4:00 PM	JV	Home	Westmont	Fremont Diesner Football Field	Non-league\nFootball	2026-09-04	7:00 PM	Varsity	Home	Westmont	Fremont Diesner Football Field	Non-league\nFootball	2026-09-11	4:00 PM	JV	Home	Oak Grove	Fremont Diesner Football Field	Non-league\nFootball	2026-09-11	7:00 PM	Varsity	Home	Oak Grove	Fremont Diesner Football Field	Non-league\nFootball	2026-09-25	4:00 PM	JV	Home	Milpitas	Fremont Diesner Football Field	Non-league\nFootball	2026-09-25	7:00 PM	Varsity	Home	Milpitas	Fremont Diesner Football Field	Non-league\nFootball	2026-10-02	4:00 PM	JV	Home	South San Francisco	Fremont Diesner Football Field	League\nFootball	2026-10-02	7:00 PM	Varsity	Home	South San Francisco	Fremont Diesner Football Field	League\nFootball	2026-10-09	4:00 PM	JV	Home	Jefferson	Fremont Diesner Football Field	League\nFootball	2026-10-09	7:00 PM	Varsity	Home	Jefferson	Fremont Diesner Football Field	League\nFootball	2026-10-15	4:00 PM	JV	Away	Terra Nova	Terra Nova	League\nFootball	2026-10-15	7:00 PM	Varsity	Away	Terra Nova	Terra Nova	League\nFootball	2026-10-22	4:00 PM	JV	Home	Los Altos	Fremont Diesner Football Field	League\nFootball	2026-10-22	7:00 PM	Varsity	Home	Los Altos	Fremont Diesner Football Field	League\nFootball	2026-10-31	11:00 AM	JV	Away	Santa Clara	Santa Clara	League\nFootball	2026-10-31	2:00 PM	Varsity	Away	Santa Clara	Santa Clara	League\nFootball	2026-11-06	4:00 PM	JV	Away	Homestead	Homestead	Non-league\nFootball	2026-11-06	7:00 PM	Varsity	Away	Homestead	Homestead	Non-league\nFootball	2026-08-21	4:30 PM	JV	Away	Mt. Pleasant	Mt. Pleasant	SCRIMMAGE\nFootball	2026-08-21	6:00 PM	Varsity	Away	Mt. Pleasant	Mt. Pleasant	SCRIMMAGE\nFootball	2026-08-27	7:00 PM	Varsity	Away	San Jose High	San Jose High	Non-league\nFootball	2026-08-28	4:00 PM	JV	Home	Monta Vista	Fremont Diesner Football Field	SCRIMMAGE\nGirls Basketball	2026-11-17	5:00 PM	JV	Home	M-A	Fremont	SCRIMMAGE\nGirls Basketball	2026-11-17	6:30 PM	Varsity	Home	M-A	Fremont	SCRIMMAGE\nGirls Basketball	2026-11-19	7:00 PM	Varsity	Away	Cupertino	Cupertino	\nGirls Basketball	2026-11-21	2:30 PM	JV	Away	Moreau	Moreau	SCRIMMAGE\nGirls Basketball	2026-11-21	4:00 PM	Varsity	Away	Moreau	Moreau	SCRIMMAGE\nGirls Basketball	2026-12-10	5:30 PM	JV	Home	Westmont	Fremont	Non-league\nGirls Basketball	2027-01-02	4:30 PM	JV	Away	Homestead	Homestead	League\nGirls Basketball	2027-01-02	6:00 PM	Varsity	Away	Homestead	Homestead	League\nGirls Basketball	2027-01-05	5:30 PM	JV	Home	Mtn. View	Fremont	League\nGirls Basketball	2027-01-05	7:00 PM	Varsity	Home	Mtn. View	Fremont	League\nGirls Basketball	2027-01-08	3:00 PM	JV	Away	Monta Vista	Monta Vista	League\nGirls Basketball	2027-01-08	6:00 PM	Varsity	Away	Monta Vista	Monta Vista	League\nGirls Basketball	2027-01-09	2:30 PM	JV	Away	Menlo	Menlo	Non-league\nGirls Basketball	2027-01-09	4:00 PM	Varsity	Away	Menlo	Menlo	Non-league\nGirls Basketball	2027-01-12	5:30 PM	JV	Home	Gunn	Fremont	League\nGirls Basketball	2027-01-12	7:00 PM	Varsity	Home	Gunn	Fremont	League\nGirls Basketball	2027-01-15	4:30 PM	JV	Away	Los Altos	Los Altos	League\nGirls Basketball	2027-01-15	6:00 PM	Varsity	Away	Los Altos	Los Altos	League\nGirls Basketball	2027-01-16	1:00 PM	Varsity	Away	M-A	M-A	Non-league\nGirls Basketball	2027-01-16	11:30 AM	JV	Away	M-A	M-A	Non-league\nGirls Basketball	2027-01-22	3:00 PM	JV	Home	Los Gatos	Fremont	League\nGirls Basketball	2027-01-22	6:00 PM	Varsity	Home	Los Gatos	Fremont	League\nGirls Basketball	2027-01-26	5:30 PM	JV	Away	Mtn. View	Mtn. View	League\nGirls Basketball	2027-01-26	7:00 PM	Varsity	Away	Mtn. View	Mtn. View	League\nGirls Basketball	2027-01-29	4:30 PM	JV	Home	Monta Vista	Fremont	League\nGirls Basketball	2027-01-29	6:00 PM	Varsity	Home	Monta Vista	Fremont	League\nGirls Basketball	2027-02-01	5:00 PM	JV	Away	TKA	TKA	Non-league\nGirls Basketball	2027-02-02	5:30 PM	JV	Away	Gunn	Gunn	League\nGirls Basketball	2027-02-02	7:00 PM	Varsity	Away	Gunn	Gunn	League\nGirls Basketball	2027-02-05	3:00 PM	JV	Home	Los Altos	Fremont	League\nGirls Basketball	2027-02-05	6:00 PM	Varsity	Home	Los Altos	Fremont	League\nGirls Basketball	2027-02-12	4:30 PM	JV	Away	Los Gatos	Los Gatos	League\nGirls Basketball	2027-02-12	6:00 PM	Varsity	Away	Los Gatos	Los Gatos	League\nGirls Basketball	2027-02-15	5:30 PM	JV	Home	Homestead	Fremont	League\nGirls Basketball	2027-02-16	5:30 PM	Varsity	Home	Homestead	Fremont	League\nGirls Basketball	2026-12-01		Varsity	Home	Fremont Varsity Tournament	Fremont	TOURNAMENT\nGirls Basketball	2026-12-02		JV	Away	Monta Vista JV Tournament	Monta Vista	TOURNAMENT\nGirls Basketball	2026-12-10		Varsity	Away	TKA Varsity Tournament	TKA	TOURNAMENT\nGirls Basketball	2026-12-19		Varsity	Away	Willow Glen Varsity Tournament	Willow Glen	TOURNAMENT\nGirls Basketball	2026-12-30	3:30 PM	JV	Home	Branham	Main Gym	Non-league\nGirls Basketball	2026-12-30	5:00 PM	Varsity	Home	Pinewood	Main Gym	Non-league\nGirls Soccer	2026-12-17	5:00 PM	JV	Away	Live Oak	Live Oak	Non-league\nGirls Soccer	2026-12-17	7:00 PM	Varsity	Away	Live Oak	Live Oak	Non-league\nGirls Soccer	2026-12-19	1:00 PM	Varsity	Away	Harbor	Harbor	Non-league\nGirls Soccer	2026-12-19	11:00 AM	JV	Away	Harbor	Harbor	Non-league\nGirls Soccer	2027-01-05	5:00 PM	JV	Home	Milpitas	Fremont	League\nGirls Soccer	2027-01-05	7:00 PM	Varsity	Home	Milpitas	Fremont	League\nGirls Soccer	2027-01-07	5:00 PM	JV	Away	Monta Vista	Monta Vista	League\nGirls Soccer	2027-01-07	7:00 PM	Varsity	Away	Monta Vista	Monta Vista	League\nGirls Soccer	2027-01-12	5:00 PM	JV	Home	Wilcox	Fremont	League\nGirls Soccer	2027-01-12	7:00 PM	Varsity	Home	Wilcox	Fremont	League\nGirls Soccer	2027-01-14	5:00 PM	JV	Away	Cupertino	Cupertino	League\nGirls Soccer	2027-01-14	7:00 PM	Varsity	Away	Cupertino	Cupertino	League\nGirls Soccer	2027-01-19	5:00 PM	JV	Home	MacDonald	Fremont	League\nGirls Soccer	2027-01-19	7:00 PM	Varsity	Home	MacDonald	Fremont	League\nGirls Soccer	2027-01-21	5:00 PM	JV	Away	Lynbrook	Lynbrook	League\nGirls Soccer	2027-01-21	7:00 PM	Varsity	Away	Lynbrook	Lynbrook	League\nGirls Soccer	2027-01-23	5:00 PM	JV	Home	Saratoga	Fremont	League\nGirls Soccer	2027-01-23	7:00 PM	Varsity	Home	Saratoga	Fremont	League\nGirls Soccer	2027-01-26	4:00 PM	JV	Away	Milpitas	Milpitas	League\nGirls Soccer	2027-01-26	6:00 PM	Varsity	Away	Milpitas	Milpitas	League\nGirls Soccer	2027-01-28	5:00 PM	JV	Home	Monta Vista	Fremont	League\nGirls Soccer	2027-01-28	7:00 PM	Varsity	Home	Monta Vista	Fremont	League\nGirls Soccer	2027-02-02	5:00 PM	JV	Away	Wilcox	Wilcox	League\nGirls Soccer	2027-02-02	7:00 PM	Varsity	Away	Wilcox	Wilcox	League\nGirls Soccer	2027-02-04	5:00 PM	JV	Home	Cupertino	Fremont	League\nGirls Soccer	2027-02-04	7:00 PM	Varsity	Home	Cupertino	Fremont	League\nGirls Soccer	2027-02-06	10:00 AM	Varsity	Away	Homestead	Homestead	Non-league\nGirls Soccer	2027-02-06	12:00 PM	JV	Away	Homestead	Homestead	Non-league\nGirls Soccer	2027-02-09	4:00 PM	JV	Away	MacDonald	MacDonald	League\nGirls Soccer	2027-02-09	6:00 PM	Varsity	Away	MacDonald	MacDonald	League\nGirls Soccer	2027-02-11	5:00 PM	JV	Home	Lynbrook	Fremont	League\nGirls Soccer	2027-02-11	7:00 PM	Varsity	Home	Lynbrook	Fremont	League\nGirls Soccer	2027-02-16	4:00 PM	JV	Away	Saratoga	Saratoga	League\nGirls Soccer	2027-02-16	6:00 PM	Varsity	Away	Saratoga	Saratoga	League\nGirls Soccer	2026-12-01	5:00 PM	JV	Away	Andrew Hill	Andrew Hill	Non-league\nGirls Soccer	2026-12-01	7:00 PM	Varsity	Away	Andrew Hill	Andrew Hill	Non-league\nGirls Soccer	2026-12-10	3:15 PM	JV	Away	Menlo	Menlo	Non-league\nGirls Soccer	2026-12-10	3:15 PM	Varsity	Away	Menlo	Menlo	Non-league\nGirls Soccer	2027-02-15	4:00 PM	JV	Away	Los Altos	Los Altos	Non-league\nGirls Soccer	2027-02-15	6:00 PM	Varsity	Away	Los Altos	Los Altos	Non-league\nGirls Tennis	2026-09-15	4:00 PM	JV	Home	Santa Clara	Fremont Tennis Courts	League\nGirls Tennis	2026-09-15	4:00 PM	Varsity	Away	Santa Clara	Santa Clara	League\nGirls Tennis	2026-09-17	4:00 PM	JV	Home	Gunn	Fremont Tennis Courts	League\nGirls Tennis	2026-09-17	4:00 PM	Varsity	Away	Gunn	Gunn	League\nGirls Tennis	2026-09-22	4:00 PM	JV	Away	Milpitas	Milpitas	League\nGirls Tennis	2026-09-22	4:00 PM	Varsity	Home	Milpitas	Fremont Tennis Courts	League\nGirls Tennis	2026-09-24	4:00 PM	JV	Home	Wilcox	Fremont Tennis Courts	League\nGirls Tennis	2026-09-24	4:00 PM	Varsity	Away	Wilcox	Wilcox	League\nGirls Tennis	2026-09-29	4:00 PM	Varsity	Home	MacDonald	Fremont Tennis Courts	League\nGirls Tennis	2026-10-01	4:00 PM	JV	Home	Saratoga	Fremont Tennis Courts	League\nGirls Tennis	2026-10-01	4:00 PM	Varsity	Away	Saratoga	Saratoga	League\nGirls Tennis	2026-10-06	4:00 PM	JV	Away	Homestead	Homestead	League\nGirls Tennis	2026-10-06	4:00 PM	Varsity	Home	Homestead	Fremont Tennis Courts	League\nGirls Tennis	2026-10-08	4:00 PM	JV	Away	Gunn	Gunn	League\nGirls Tennis	2026-10-08	4:00 PM	Varsity	Home	Gunn	Fremont Tennis Courts	League\nGirls Tennis	2026-10-13	4:00 PM	JV	Home	Milpitas	Fremont Tennis Courts	League\nGirls Tennis	2026-10-13	4:00 PM	Varsity	Away	Milpitas	Milpitas	League\nGirls Tennis	2026-10-15	4:00 PM	JV	Away	Wilcox	Wilcox	League\nGirls Tennis	2026-10-15	4:00 PM	Varsity	Home	Wilcox	Fremont Tennis Courts	League\nGirls Tennis	2026-10-20	4:00 PM	Varsity	Away	MacDonald	MacDonald	League\nGirls Tennis	2026-10-22	4:00 PM	JV	Away	Saratoga	Saratoga	League\nGirls Tennis	2026-10-22	4:00 PM	Varsity	Home	Saratoga	Fremont Tennis Courts	League\nGirls Tennis	2026-10-27	4:00 PM	JV	Home	Homestead	Fremont Tennis Courts	League\nGirls Tennis	2026-10-27	4:00 PM	Varsity	Away	Homestead	Homestead	League\nGirls Tennis	2026-10-29	4:00 PM	JV	Away	Santa Clara	Santa Clara	League\nGirls Tennis	2026-10-29	4:00 PM	Varsity	Home	Santa Clara	Fremont Tennis Courts	League\nGirls Tennis	2026-11-03	1:00 PM		Away	SCVAL Finals	Homestead	INVITATIONAL\nGirls Tennis	2026-11-04	1:00 PM		Away	SCVAL Finals	Homestead	INVITATIONAL\nGirls Volleyball	2026-09-09	5:30 PM	JV	Home	Mt. View	Fremont Main Gym	League\nGirls Volleyball	2026-09-09	6:45 PM	Varsity	Home	Mt. View	Fremont Main Gym	League\nGirls Volleyball	2026-09-14	5:30 PM	JV	Home	Saratoga	Fremont Main Gym	League\nGirls Volleyball	2026-09-14	6:45 PM	Varsity	Home	Saratoga	Fremont Main Gym	League\nGirls Volleyball	2026-09-16	5:30 PM	JV	Away	MacDonald	MacDonald	League\nGirls Volleyball	2026-09-16	6:45 PM	Varsity	Away	MacDonald	MacDonald	League\nGirls Volleyball	2026-09-21	5:30 PM	JV	Home	Wilcox	Fremont Main Gym	League\nGirls Volleyball	2026-09-21	6:45 PM	Varsity	Home	Wilcox	Fremont Main Gym	League\nGirls Volleyball	2026-09-23	5:30 PM	JV	Away	Gunn	Gunn	League\nGirls Volleyball	2026-09-23	6:45 PM	Varsity	Away	Gunn	Gunn	League\nGirls Volleyball	2026-09-28	5:30 PM	JV	Home	Santa Clara	Fremont Field House Gym	League\nGirls Volleyball	2026-09-28	6:45 PM	Varsity	Home	Santa Clara	Fremont Field House Gym	League\nGirls Volleyball	2026-09-30	5:30 PM	JV	Away	Lynbrook	Lynbrook	League\nGirls Volleyball	2026-09-30	6:45 PM	Varsity	Away	Lynbrook	Lynbrook	League\nGirls Volleyball	2026-10-06	5:30 PM	JV	Away	Saratoga	Saratoga	League\nGirls Volleyball	2026-10-06	6:45 PM	Varsity	Away	Saratoga	Saratoga	League\nGirls Volleyball	2026-10-08	5:30 PM	JV	Home	MacDonald	Fremont Main Gym	League\nGirls Volleyball	2026-10-08	6:45 PM	Varsity	Home	MacDonald	Fremont Main Gym	League\nGirls Volleyball	2026-10-13	5:30 PM	JV	Away	Wilcox	Wilcox	League\nGirls Volleyball	2026-10-13	6:45 PM	Varsity	Away	Wilcox	Wilcox	League\nGirls Volleyball	2026-10-19	5:30 PM	JV	Home	Gunn	Fremont Main Gym	League\nGirls Volleyball	2026-10-19	6:45 PM	Varsity	Home	Gunn	Fremont Main Gym	League\nGirls Volleyball	2026-10-20	5:30 PM	JV	Away	Santa Clara	Santa Clara	League\nGirls Volleyball	2026-10-20	6:45 PM	Varsity	Away	Santa Clara	Santa Clara	League\nGirls Volleyball	2026-10-22	5:30 PM	JV	Home	Lynbrook	Fremont Main Gym	League\nGirls Volleyball	2026-10-22	6:45 PM	Varsity	Home	Lynbrook	Fremont Main Gym	League\nGirls Volleyball	2026-10-27	5:30 PM	JV	Away	Mt. View	Mt. View	League\nGirls Volleyball	2026-10-27	6:45 PM	Varsity	Away	Mt. View	Mt. View	League\nGirls Volleyball	2026-08-25	5:00 PM	JV	Home	Leland	Fremont Main Gym	Non-league\nGirls Volleyball	2026-08-25	7:00 PM	Varsity	Home	Leland	Fremont Main Gym	Non-league\nGirls Volleyball	2026-08-27	5:00 PM	JV	Away	The King\'s Academy	The King\'s Academy	Non-league\nGirls Volleyball	2026-08-27	6:30 PM	Varsity	Away	The King\'s Academy	The King\'s Academy	Non-league\nGirls Water Polo	2026-09-04	4:00 PM		Away	Los Gatos	Los Gatos	SCRIMMAGE\nGirls Water Polo	2026-09-08	5:15 PM	Varsity	Away	Homestead	Monta Vista	League\nGirls Water Polo	2026-09-10	6:30 PM	Varsity	Home	Santa Clara	Fremont Pool	League\nGirls Water Polo	2026-09-15	5:15 PM	Varsity	Away	Lynbrook	Lynbrook	League\nGirls Water Polo	2026-09-17	6:30 PM	Varsity	Home	Cupertino	Fremont Pool	League\nGirls Water Polo	2026-09-19	9:00 AM	Varsity	Home	American	Fremont Pool	Non-league\nGirls Water Polo	2026-09-22	6:30 PM	Varsity	Away	Milpitas	Milpitas	League\nGirls Water Polo	2026-09-24	6:30 PM	Varsity	Home	Monta Vista	Fremont Pool	League\nGirls Water Polo	2026-09-29	5:15 PM	Varsity	Away	Mt. View	Mt. View	League\nGirls Water Polo	2026-10-01	5:00 PM	Varsity	Away	Santa Clara	McDonald	League\nGirls Water Polo	2026-10-06	5:15 PM	Varsity	Home	Lynbrook	Fremont Pool	League\nGirls Water Polo	2026-10-08	6:30 PM	Varsity	Home	Cupertino	Fremont Pool	League\nGirls Water Polo	2026-10-13	5:15 PM	Varsity	Home	Milpitas	Fremont Pool	League\nGirls Water Polo	2026-10-15	6:30 PM	Varsity	Away	Monta Vista	Monta Vista	League\nGirls Water Polo	2026-10-20	5:15 PM	Varsity	Home	Mt. View	Fremont Pool	League\nGirls Water Polo	2026-10-22	6:30 PM	Varsity	Home	Homestead	Fremont Pool	League\nWrestling	2026-12-05	9:00 AM	Boys Varsity	Away	27th Annual Freedom Duals	Freedom High School	TOURNAMENT\nWrestling	2026-12-05	9:00 AM	Boys FS	Away	Ed Ferrell Classic	Harbor High School	TOURNAMENT\nWrestling	2026-12-11	3:00 PM	Girls Varsity	Home	Webber Lawson Memorial	Fremont High School	TOURNAMENT\nWrestling	2026-12-12	9:00 AM	Boys Varsity	Home	Webber Lawson Memorial	Fremont High School	TOURNAMENT\nWrestling	2026-12-18	4:00 PM	Girls Varsity	Away	WWCTOC	Sierra College Gymnasium	TOURNAMENT\nWrestling	2026-12-19	9:00 AM	Girls JV	Away	WWCTOC	Sierra College Gymnasium	TOURNAMENT\nWrestling	2026-12-19	9:00 AM	2nd Man	Away	Cupertino 2nd Man Tournament	Cupertino High School	TOURNAMENT\nWrestling	2026-12-19	11:00 AM	Girls Varsity	Away	WWCTOC	Sierra College Gymnasium	TOURNAMENT\nWrestling	2027-01-08	9:00 AM	Girls Varsity	Away	Napa Valley Girls Classic	American Canyon High School	TOURNAMENT\nWrestling	2027-01-09	9:00 AM	Girls Varsity	Away	Napa Valley Girls Classic	American Canyon High School	TOURNAMENT\nWrestling	2027-01-09	9:00 AM	Boys Varsity	Away	Apple Cider	Watsonville High School	TOURNAMENT\nWrestling	2027-01-14	5:30 PM	All	Home	Los Gatos	Fremont High School	Dual Meet\nWrestling	2027-01-16	9:00 AM	Boys FS	Away	Los Gatos Tournament	Los Gatos High School	TOURNAMENT\nWrestling	2027-01-18	9:00 AM	All	Away	Mt. View, Lynbrook, Monta Vista, and Milpitas	Los Gatos High School	Dual Meet\nWrestling	2027-01-21	5:30 PM	All	Home	Wilcox	Fremont High School	Dual Meet\nWrestling	2027-01-22	9:00 AM	Boys Varsity/Girls Varsity	Away	MidCals	Gilroy High School	TOURNAMENT\nWrestling	2027-01-23	9:00 AM	Boys Varsity/Girls Varsity	Away	MidCals	Gilroy High School	TOURNAMENT\nWrestling	2027-01-23	9:00 AM	2nd Man	Away	Lynbrook 2nd Man Challenge	Lynbrook High School	TOURNAMENT\nWrestling	2027-01-28	5:30 PM	All	Away	Palo Alto	Palo Alto High School	Dual Meet\nWrestling	2027-02-05		Girls Varsity/2nd Man	Away	SCVAL Finals	Monta Vista High School	League Finals\nWrestling	2027-02-06		Boys Varsity/2nd Man	Away	SCVAL Finals	Monta Vista High School	League Finals\nWrestling	2027-02-13		Boys Varsity/Girls Varsity		CCS Northern Regional		Playoffs\nWrestling	2027-02-20		Boys Varsity/Girls Varsity		CCS Masters Tournament		Playoffs\nWrestling	2027-02-25		Boys Varsity/Girls Varsity		CIF State Tournament		Playoffs';
-
+/* ---------- Triggers ---------- */
 function setupSportsSync(){
   syncSports();
   ScriptApp.getProjectTriggers().forEach(function(t){
@@ -54,190 +84,380 @@ function setupSportsSync(){
   });
   ScriptApp.newTrigger("syncSports").timeBased().everyHours(3).create();
 }
+function setupScoreSync(){
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if(t.getHandlerFunction() === "syncScores") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("syncScores").timeBased().everyMinutes(SCORE_EVERY_MIN).create();
+  PropertiesService.getScriptProperties().deleteProperty("scoresLastRun");
+  syncScores();
+}
 
+/* ---------- Full rebuild ---------- */
 function syncSports(){
+  var src = fetchSources_();          // first, so the tab is read and written within a few seconds
   var lock = LockService.getScriptLock();
   if(!lock.tryLock(120000)) return;   // never rebuild while syncScores is writing
-  try{ syncSportsLocked_(); } finally { lock.releaseLock(); }
+  try{
+    var sh = sportsSheet_();
+    var before = readTab_(sh);        // throws if the tab can't be read, so nothing is overwritten
+    var today = todayStr_();
+    var games = mergeGames_(before, src, today);
+    if(games.length) writeTab_(sh, buildRows_(games, today));
+    sh.getRange(3, NCOLS+2).setValue(sourceNote_(src));
+  } finally { lock.releaseLock(); }
+  // Google emails the script's owner about failed runs, so a dead source gets noticed.
+  if(!src.sheetsRead) throw new Error("No team schedule sheet could be read. The Sports tab was kept as it was.");
 }
 
-function syncSportsLocked_(){
-  var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(EVENTS_ID);
-  var sh = ss.getSheetByName(SPORTS_TAB) || ss.insertSheet(SPORTS_TAB);
+/* ---------- Fast score sync: only the section and score cells change ---------- */
+function syncScores(){
+  var props = PropertiesService.getScriptProperties();
+  var now = new Date();
+  var hour = +Utilities.formatDate(now, "America/Los_Angeles", "H");
+  var last = +(props.getProperty("scoresLastRun") || 0);
+  var inGameHours = hour >= GAME_HOURS[0] && hour < GAME_HOURS[1];
+  if(!inGameHours && now.getTime() - last < 55*60*1000) return;   // quiet hours: hourly is enough
 
-  var prevPush = readPush_(sh);   // remember which games a human typed y on
-  var prevSeniorRed = readSeniorReds_(sh); // human RED rows = senior night
+  var src = fetchSources_();
+  var lock = LockService.getScriptLock();
+  if(!lock.tryLock(30000)) return;                                  // a rebuild is running; try next time
+  try{
+    props.setProperty("scoresLastRun", String(now.getTime()));
+    var sh = sportsSheet_(), rows = readTab_(sh), today = todayStr_();
+    var fresh = freshScores_(rows, src, today), changed = 0;
+    var cells = rows.map(function(p, i){
+      var score = fresh[i], section = sectionOf_(p.date, score, today);
+      if(score !== p.score || section !== p.section) changed++;
+      return [section, score];
+    });
+    // Only game rows are written, in contiguous runs, because banner rows are merged.
+    for(var i=0, start=0; changed && i<rows.length; i++){
+      if(i+1 < rows.length && rows[i+1].row === rows[i].row + 1) continue;
+      var rng = sh.getRange(rows[start].row, HEADER.indexOf("section")+1, i-start+1, 2);
+      rng.setNumberFormat("@"); rng.setValues(cells.slice(start, i+1)); start = i+1;
+    }
+    sh.getRange(2, NCOLS+2).setValue("Scores checked " + stamp_(now) + " (" + changed + " changed)");
+    sh.getRange(3, NCOLS+2).setValue(sourceNote_(src));
+  } finally { lock.releaseLock(); }
+}
 
-  var games = parseSched_();
-  var api = fetchApi_();
-  var today = todayStr_();
+/* ---------- Combining the sources ---------- */
 
+/* Every game to list: each team's sheet when it can be trusted, otherwise that team's rows as
+   they are in the tab. Scores, y flags and hand-picked senior nights move over by game, never
+   by row number. before = readTab_ rows, src = fetchSources_ result. */
+function mergeGames_(before, src, today){
+  var games = [], covered = {}, off = {}, noted = {}, now = {}, renamed = {};
+  src.teams.forEach(function(t){ now[t.sport] = true; });
+  src.teams.forEach(function(t){ (t.aka || []).forEach(function(n){ if(!now[n]) renamed[n] = t.sport; }); });
+  before = before.map(function(p){ p = copy_(p); p.sport = renamed[p.sport] || p.sport; return p; });
+  src.teams.forEach(function(t){
+    if(!usableTeam_(t, before, today)) return;
+    covered[t.sport] = true;
+    t.games.forEach(function(g){ games.push(copy_(g)); if(g.senior) noted[g.sport] = true; });
+    (t.off || []).forEach(function(g){ off[gameKey_(g)] = true; });
+  });
+  var pair = pairGames_(before, games), twice = twice_(games);
+  games.forEach(function(g, i){
+    var p = pair.byGame[i] || {};
+    g.push = p.push; g.picked = p.picked;
+    if(!noted[g.sport] && p.senior) g.senior = true;                 // the Notes column is empty or gone: keep what was known
+    if(g.date <= today) g.score = bestScore_(g, twice[gameKey_(g)] ? null : src.feed.index, p.score);
+  });
+  var gone = missingSince_(before.filter(function(p, i){ return pair.byRow[i] < 0 && covered[p.sport]; }));
+  before.forEach(function(p, i){
+    if(pair.byRow[i] >= 0) return;
+    if(covered[p.sport]){
+      // The team's sheet no longer lists this game. One that was played stays, since a final score is
+      // never thrown away, unless it is a second copy. A game someone flagged stays for 2 days, in
+      // case the sheet was only half loaded, unless the sheet says it is off. Any other game goes.
+      var copy = games.some(function(g){ return gameKey_(g) === gameKey_(p) && g.time === p.time && g.score === p.score; });
+      var flagged = p.push || p.picked || (p.senior && !noted[p.sport]);
+      if(copy || (!p.score && (!flagged || off[gameKey_(p)] || gone[gameKey_(p)] > PATIENCE_MS))) return;
+    }
+    p = copy_(p);
+    if(p.date <= today) p.score = bestScore_({ sport:p.sport, date:p.date, level:p.level, opponent:p.opponent }, twice[gameKey_(p)] ? null : src.feed.index, p.score);
+    games.push(p);
+  });
+  // The feed lists games only for a team with no readable sheet.
+  var extra = src.feed.games.filter(function(x){ return !covered[x.sport] && seasonOf_(x.sport); });
+  var had = pairGames_(extra, games);
+  extra.forEach(function(x, i){
+    var twin = games.some(function(g){ return g.sport === x.sport && g.date === x.date && levelsMeet_(g.level, x.level) && (isPlaceholder_(x.opponent) || alike_(g.opponent, x.opponent)); });
+    if(had.byRow[i] < 0 && !twin) games.push(copy_(x));
+  });
   games.forEach(function(g){
-    var s = scoreFor_(api.index, g.sport, g.date, g.level, g.opponent);
-    if(s) g.score = s;
-  });
-  var seen = {}, slot = {};
-  games.forEach(function(g){ seen[gkey_(g)] = true; slot[skey_(g.sport,g.date,g.level)] = true; slot[skey_(g.sport,g.date,g.level)+"|"+timeMin_(g.time)] = true; });
-  // a feed game is already listed if SCHED has that sport/date/level at the same start time, or the feed only has a placeholder opponent
-  api.games.forEach(function(x){
-    var k = skey_(x.sport,x.date,x.level), twin = (timeMin_(x.time) < 9999 && slot[k+"|"+timeMin_(x.time)]) || (isPlaceholder_(x.opponent) && slot[k]);
-    if(seasonOf_(x.sport) && !seen[gkey_(x)] && !twin){ games.push(x); seen[gkey_(x)] = true; }
-  });
-
-  var out=[HEADER], banners=[], heads=[], seniors=[], pushed=[];
-  SEASONS.forEach(function(seasonPair){
-    var label=seasonPair[0], sportList=seasonPair[1];
-    var seasonGames = games.filter(function(g){ return sportList.indexOf(g.sport) >= 0; });
-    if(!seasonGames.length) return;
-    banners.push(out.length+1);
-    out.push(blankRow_(label));
-    sportList.forEach(function(sp){
-      var sg = seasonGames.filter(function(g){ return g.sport===sp; });
-      if(!sg.length) return;
-      sg.sort(function(a,b){ if(a.date!==b.date) return a.date<b.date?-1:1; return timeMin_(a.time)-timeMin_(b.time); });
-      heads.push(out.length+1);
-      out.push(blankRow_(sp + "  \u00b7  " + noun_(sp,true).toUpperCase()));
-      sg.forEach(function(g){
-        var senior = isSenior_(g) || !!prevSeniorRed[gkey_(g)];
-        var kind = kindOf_(g.type);
-        var isPush = !!prevPush[pkey_(g.sport,g.date,g.level)];
-        var section = (g.date && g.date < today) ? "result" : "upcoming";
-        var title = ((senior?"SENIOR NIGHT - ":"") + g.sport + (g.level?(" "+g.level):"") +
-                     (g.homeAway?(" "+g.homeAway):"") + (g.opponent?(" vs "+g.opponent):"")).trim();
-        var r = out.length+1;
-        if(senior) seniors.push(r);
-        if(isPush) pushed.push(r);
-        out.push([ isPush?"y":"", g.sport, g.date||"", dayName_(g.date), g.time||"", g.level||"", g.homeAway||"",
-                   g.opponent||"", g.location||"", normType_(g.type), kind, section, g.score||"", senior?"YES":"", title ]);
-      });
+    g.senior = !!(g.picked || g.senior);
+    CORRECTIONS.forEach(function(c){
+      if(c.sport === g.sport && c.date === g.date && (!c.level || c.level === g.level)) for(var k in c) g[k] = c[k];
     });
   });
+  // Once a new school year has games, last year's rows leave the tab.
+  var year = yearOf_(today);
+  if(games.some(function(g){ return yearOf_(g.date) >= year; })) games = games.filter(function(g){ return yearOf_(g.date) >= year; });
+  return games;
+}
 
-  sh.clear();
-  try{ sh.getBandings().forEach(function(b){ b.remove(); }); }catch(e){}
-  try{ if(sh.getLastRow()>1) sh.getRange(2,1,Math.max(1,sh.getMaxRows()-1),NCOLS).breakApart(); }catch(e){}
+/* The team sheet's score wins, then the feed's score for exactly this game, then the score already in
+   the tab, then the feed's likely match. So a correction gets through and nothing is ever blanked. */
+function bestScore_(g, index, kept){
+  if(g.score) return g.score;
+  var exact = exactScore_(index, g), likely = exact || scoreFor_(index, g.sport, g.date, g.level, g.opponent);
+  if(!kept) return likely;
+  return /\d/.test(exact) || (/\d/.test(likely) && !/\d/.test(kept)) ? likely : kept;
+}
 
-  sh.getRange(1,1,out.length,NCOLS).setNumberFormat("@"); // keep dates/times literal text (ISO) so app + push-preservation read them consistently
-  sh.getRange(1,1,out.length,NCOLS).setValues(out);
-  sh.getRange(1,1,1,NCOLS).setFontWeight("bold").setBackground("#5F0C03").setFontColor("#FFFFFF");
-  sh.setFrozenRows(1);
-  sh.getRange(2,1,out.length-1,NCOLS).setBackground(C_WHITE).setFontColor(C_HEAD_FG).setFontWeight("normal");
+/* Games listed more than once with the same opponent, day and level. The feed can't tell them apart. */
+function twice_(games){
+  var n = {}, out = {};
+  games.forEach(function(g){ var k = gameKey_(g); n[k] = (n[k] || 0) + 1; if(n[k] > 1) out[k] = true; });
+  return out;
+}
 
-  banners.forEach(function(r){
-    sh.getRange(r,1,1,NCOLS).merge().setBackground(C_BANNER_BG).setFontColor(C_BANNER_FG)
-      .setFontWeight("bold").setFontSize(14).setHorizontalAlignment("center").setVerticalAlignment("middle");
-    sh.setRowHeight(r,34);
+/* How long each of these games has been missing from its team's sheet, in ms. */
+function missingSince_(rows){
+  var props = PropertiesService.getScriptProperties(), was = {}, is = {}, age = {}, now = new Date().getTime();
+  try{ was = JSON.parse(props.getProperty("missing") || "{}"); }catch(e){}
+  rows.forEach(function(p){ if(p.score || !(p.push || p.senior)) return; var k = gameKey_(p); is[k] = was[k] || now; age[k] = now - is[k]; });
+  props.setProperty("missing", JSON.stringify(is));
+  return age;
+}
+
+/* The score each row of the tab should have now. */
+function freshScores_(rows, src, today){
+  var games = [];
+  src.teams.forEach(function(t){ games = games.concat(t.games); });
+  var pair = pairGames_(rows, games), twice = twice_(rows);
+  return rows.map(function(p, i){
+    var g = games[pair.byRow[i]];
+    if(p.date > today) return p.score;
+    return bestScore_({ sport:p.sport, date:p.date, level:p.level, opponent:p.opponent, score:g && g.date <= today ? g.score : "" }, twice[gameKey_(p)] ? null : src.feed.index, p.score);
   });
-  heads.forEach(function(r){
-    sh.getRange(r,1,1,NCOLS).merge().setBackground(C_HEAD_BG).setFontColor(C_HEAD_FG)
-      .setFontWeight("bold").setFontSize(12).setHorizontalAlignment("left");
-    sh.setRowHeight(r,26);
+}
+
+/* Pairs rows of the tab with games from a sheet, closest match first, each used once:
+   1. same sport, date, level, opponent and time;  2. the same without the time;
+   3. the same opponent that day with the level renamed ("Varsity" to "JV/Varsity");
+   4. a renamed opponent: the same day and level, and a similar name, a name filled in, the same
+      score, or, for a game with no score yet, the same time;
+   5. a moved game: the same opponent within 3 weeks, unless that would put a score on another game.
+   Steps 3 and 4 need exactly one candidate on each side, so a score never lands on another game. */
+function pairGames_(rows, games){
+  var byRow = rows.map(function(){ return -1; }), byGame = games.map(function(){ return null; });
+  var teamKey = function(g){ return skey_(g.sport,"",g.level); }, day = function(g){ return skey_(g.sport,g.date,g.level); };
+  var passes = [
+    [function(g){ return gameKey_(g) + "|" + timeMin_(g.time); }],
+    [gameKey_],
+    [function(g){ return skey_(g.sport,g.date,"") + "|" + oppKey_(g.opponent); }, function(p,g){ return levelsMeet_(p.level, g.level); }, true],
+    [day, function(p,g){ return isPlaceholder_(p.opponent) || isPlaceholder_(g.opponent) || alike_(p.opponent, g.opponent) || (p.score ? p.score === g.score : timeMin_(p.time) < 9999 && timeMin_(p.time) === timeMin_(g.time)); }, true],
+    [function(g){ return teamKey(g) + "|" + oppKey_(g.opponent); }, function(p,g){ var days = Math.abs(dayNum_(p.date) - dayNum_(g.date)); return days <= 21 && (!p.score || p.score === g.score); }]
+  ];
+  passes.forEach(function(pass){
+    var pool = {}, found = rows.map(function(){ return []; }), wanted = {};
+    games.forEach(function(g, j){ if(!byGame[j]){ var k = pass[0](g); (pool[k] = pool[k] || []).push(j); } });
+    rows.forEach(function(p, i){
+      if(byRow[i] >= 0) return;
+      found[i] = (pool[pass[0](p)] || []).filter(function(j){ return !pass[1] || pass[1](p, games[j]); });
+      found[i].forEach(function(j){ wanted[j] = (wanted[j] || 0) + 1; });
+    });
+    rows.forEach(function(p, i){
+      if(pass[2] && (found[i].length !== 1 || wanted[found[i][0]] !== 1)) return;
+      var j = found[i].filter(function(x){ return !byGame[x]; })[0];
+      if(j !== undefined){ byRow[i] = j; byGame[j] = p; }
+    });
   });
-  pushed.forEach(function(r){ sh.getRange(r,1,1,NCOLS).setBackground(C_PUSH).setFontWeight("bold"); });
-  seniors.forEach(function(r){ sh.getRange(r,1,1,NCOLS).setBackground(C_SENIOR).setFontWeight("bold"); });
-
-  // Make the push column obvious: gold tint + a note, on every game row's push cell that is blank.
-  try{
-    var pushHeader = sh.getRange(1, PUSH_COL);
-    pushHeader.setNote("Type y here to push this game to the app. Blank = not shown.");
-    sh.setColumnWidth(PUSH_COL, 54);
-  }catch(e){}
-
-  var stamp = Utilities.formatDate(new Date(), "America/Los_Angeles", "MMM d, yyyy h:mm a");
-  sh.getRange(1,NCOLS+2).setValue("Auto-updated " + stamp + " \u2014 " + (out.length-1) + " rows, full season");
-  try{ sh.autoResizeColumns(2, NCOLS-1); }catch(e){}
+  return { byRow:byRow, byGame:byGame };
+}
+function gameKey_(g){ return skey_(g.sport,g.date,g.level) + "|" + oppKey_(g.opponent); }
+/* "Varsity" and "JV/Varsity" share a level. A blank level or "All" can be any level. */
+function levelsMeet_(a, b){
+  var parts = function(l){ return String(l||"").toLowerCase().split(/\s*[\/,&+]\s*/).filter(function(x){ return x && x !== "all"; }); };
+  var x = parts(a), y = parts(b);
+  return !x.length || !y.length || x.some(function(l){ return y.indexOf(l) >= 0; });
+}
+/* The same school written two ways: "Live Oak" and "Live Oak (Morgan Hill)", or one typo, "Saratgoa".
+   "Santa Clara" and "Santa Teresa" are not alike, nor are "Gunn" and "Gunn Tournament". */
+function alike_(a, b){
+  var x = oppKey_(a), y = oppKey_(b), event = /tournament|invit|classic|finals?\b/i;
+  if(!x || !y || event.test(a) !== event.test(b)) return false;
+  if(x === y) return true;
+  var words = function(o){ return String(o).toLowerCase().replace(/^\s*(vs\.?|at|@)\s+/, "").split(/[^a-z0-9]+/).filter(String); };
+  var v = words(a), w = words(b), short = v.length < w.length ? v : w, long = short === v ? w : v;
+  if(short.join("").length > 3 && short.every(function(word, i){ return word === long[i]; })) return true;
+  while(x && y && x.charAt(0) === y.charAt(0)){ x = x.slice(1); y = y.slice(1); }
+  while(x && y && x.slice(-1) === y.slice(-1)){ x = x.slice(0,-1); y = y.slice(0,-1); }
+  var typo = (x.length <= 1 && y.length <= 1) || (x.length === 2 && x === y.charAt(1) + y.charAt(0));
+  return typo && oppKey_(a).length > 5;
 }
 
-function blankRow_(label){ var r=[label]; for(var i=1;i<NCOLS;i++) r.push(""); return r; }
-
-/* read human y-flags (push) before we wipe the tab, keyed by game identity */
-function readPush_(sh){
-  var keep={};
-  try{
-    var lr=sh.getLastRow(), lc=sh.getLastColumn();
-    if(lr<2 || lc<1) return keep;
-    var vals=sh.getRange(1,1,lr,lc).getValues();
-    var h=vals[0].map(function(x){return String(x).trim().toLowerCase();});
-    var ci=function(n){return h.indexOf(n);};
-    var pc=ci("push"), sc=ci("sport"), dc=ci("date"), lvc=ci("level"), oc=ci("opponent");
-    if(pc<0||sc<0||dc<0) return keep;
-    for(var i=1;i<vals.length;i++){
-      if(!/^\s*y(es)?\s*$/i.test(String(vals[i][pc]||""))) continue;
-      var sp=String(vals[i][sc]||"").trim();
-      var lv=lvc>=0?String(vals[i][lvc]||"").trim():"";
-      if(sp && dnorm_(vals[i][dc])) keep[pkey_(sp,vals[i][dc],lv)]=true;
-    }
-  }catch(e){}
-  return keep;
+/* A sheet that lost more than half of its games is more likely broken or half loaded than
+   right. The tab keeps that team's rows until the sheet has looked that way for 2 days. */
+function usableTeam_(t, before, today){
+  if(!t.ok) return false;
+  var year = yearOf_(today), props = PropertiesService.getScriptProperties(), key = "shrunk " + t.sport;
+  var had = before.filter(function(p){ return p.sport === t.sport && yearOf_(p.date) >= year; }).length;
+  if(had < 6 || t.games.length*2 >= had){ if(props.getProperty(key)) props.deleteProperty(key); return true; }
+  var since = +(props.getProperty(key) || 0), now = new Date().getTime();
+  if(!since) props.setProperty(key, String(now));
+  if(since && now - since > PATIENCE_MS) return true;
+  t.problem = "only " + t.games.length + " of " + had + " games";
+  return false;
 }
 
-function readSeniorReds_(sh){
-  var keep={};
-  try{
-    var lr=sh.getLastRow(), lc=sh.getLastColumn();
-    if(lr<2 || lc<2) return keep;
-    var vals=sh.getRange(1,1,lr,lc).getValues();
-    var bgs=sh.getRange(1,1,lr,lc).getBackgrounds();
-    var h=vals[0].map(function(x){return String(x).trim().toLowerCase();});
-    var ci=function(n){return h.indexOf(n);};
-    var sc=ci("sport"), dc=ci("date"), lvc=ci("level"), oc=ci("opponent");
-    if(sc<0||dc<0) return keep;
-    for(var i=1;i<vals.length;i++){
-      var dt=String(vals[i][dc]||"").trim();
-      if(!/^\d{4}-\d{1,2}-\d{1,2}/.test(dt)) continue;
-      var red = hexReddish_(bgs[i][sc]) || (oc>=0 && hexReddish_(bgs[i][oc]));
-      if(!red) continue;
-      var sp=String(vals[i][sc]||"").trim();
-      var lv=lvc>=0?String(vals[i][lvc]||"").trim():"", op=oc>=0?String(vals[i][oc]||"").trim():"";
-      if(sp&&dt) keep[(sp+"|"+dt+"|"+lv+"|"+op).toLowerCase()]=true;
-    }
-  }catch(e){}
-  return keep;
-}
-function hexReddish_(hex){
-  var mm=/^#?([0-9a-fA-F]{6})$/.exec(String(hex||"").trim()); if(!mm) return false;
-  var n=parseInt(mm[1],16), R=(n>>16)&255, G=(n>>8)&255, B=n&255;
-  return R>=200 && (R-G)>=25 && (R-B)>=25;
-}
-
-function parseSched_(){
-  return SCHED.split("\n").map(function(ln){
-    var c = ln.split("\t");
-    return { sport:c[0]||"", date:c[1]||"", time:c[2]||"", level:c[3]||"",
-             homeAway:c[4]||"", opponent:c[5]||"", location:c[6]||"", type:c[7]||"" };
-  }).filter(function(g){ return g.sport && g.date; });
-}
-
-/* scrimmage vs real game */
-function kindOf_(type){ return /scrimmage/i.test(String(type||"")) ? "Scrimmage" : "Game"; }
-function normType_(type){
-  var t=String(type||"").trim();
-  if(!t) return "Game";
-  if(/scrimmage/i.test(t)) return "Scrimmage";
-  if(/tournament/i.test(t)) return "Tournament";
-  if(/non[- ]?league/i.test(t)) return "Non-League";
-  if(/league/i.test(t)) return "League";
-  return t.charAt(0).toUpperCase()+t.slice(1).toLowerCase();
-}
-
-/* Results feed from fremontathletics.org. Retries twice; on failure ok=false and callers keep what they have. */
-function fetchApi_(){
-  var res = { ok:false, games:[], index:{} };
-  var data = null;
-  for(var attempt=0; attempt<3 && !data; attempt++){
-    try{
-      if(attempt) Utilities.sleep(3000*attempt);
-      var r = UrlFetchApp.fetch(RESULTS_ENDPOINT, {muteHttpExceptions:true, followRedirects:true});
-      if(r.getResponseCode() !== 200) continue;
-      var d = JSON.parse(r.getContentText());
-      if(d && d.programs && d.programs.length) data = d;
-    }catch(e){}
+/* ---------- Reading the sources ---------- */
+function fetchSources_(){
+  var teams = fetchDirectory_();
+  var urls = teams.map(function(t){
+    return "https://docs.google.com/spreadsheets/d/" + t.id + "/gviz/tq?tqx=out:csv&sheet=" + encodeURIComponent(t.tab || "Schedule");
+  }).concat([RESULTS_ENDPOINT]);
+  var got = urls.map(function(){ return null; }), year = yearOf_(todayStr_());
+  for(var attempt=0; attempt<3; attempt++){
+    var todo = []; got.forEach(function(x, i){ if(x === null) todo.push(i); });
+    if(!todo.length) break;
+    if(attempt) Utilities.sleep(3000*attempt);
+    var ask = todo.map(function(i){ return { url:urls[i], muteHttpExceptions:true, followRedirects:true }; }), res = null;
+    try{ res = UrlFetchApp.fetchAll(ask); }catch(e){}               // one bad address fails the whole batch
+    todo.forEach(function(i, n){
+      try{
+        var r = res ? res[n] : UrlFetchApp.fetch(urls[i], ask[n]);
+        if(r.getResponseCode() !== 200) return;
+        var text = r.getContentText();
+        got[i] = i < teams.length ? parseTeamCsv_(text, sportName_(teams[i].name), year) : parseFeed_(text);
+      }catch(e){}
+    });
   }
-  if(!data) return res;
-  res.ok = true;
-  var results = [];
+  var props = PropertiesService.getScriptProperties(), aka = {};      // every name each sheet has had
+  try{ aka = JSON.parse(props.getProperty("team names") || "{}"); }catch(e){}
+  TEAMS.concat(teams).forEach(function(t){
+    var list = aka[t.id] = aka[t.id] || [], name = sportName_(t.name);
+    if(list.indexOf(name) < 0) list.push(name);
+  });
+  props.setProperty("team names", JSON.stringify(aka));
+  var out = { teams:[], feed:got[teams.length] || { ok:false, games:[], index:{} }, sheetsRead:0 };
+  teams.forEach(function(t, i){
+    var games = got[i], ok = !!(games && games.length);
+    addSport_(sportName_(t.name), t.season);
+    if(games) out.sheetsRead++;
+    out.teams.push({ sport:sportName_(t.name), aka:aka[t.id], ok:ok, games:games || [], off:(games && games.off) || [], problem: ok ? "" : games ? "no games listed" : "could not be read" });
+  });
+  return out;
+}
+
+/* fremontathletics.org's own list of teams and their sheets, so a replaced or added sheet is
+   picked up by itself. Falls back to the last list that worked, then to TEAMS. */
+function fetchDirectory_(){
+  var props = PropertiesService.getScriptProperties();
+  try{
+    var r = UrlFetchApp.fetch(DIRECTORY_URL, { muteHttpExceptions:true, followRedirects:true });
+    var list = r.getResponseCode() === 200 ? parseDirectory_(r.getContentText()) : [];
+    if(list.length*2 >= TEAMS.length){ props.setProperty("teams", JSON.stringify(list)); return list; }
+  }catch(e){}
+  try{ var saved = JSON.parse(props.getProperty("teams") || "[]"); if(saved.length) return saved; }catch(e){}
+  return TEAMS;
+}
+function parseDirectory_(js){
+  var list = [], m, re = /name:\s*"([^"]+)",\s*sheetId:\s*"([\w-]+)",\s*tab:\s*"([^"]*)"(?:,\s*season:\s*"(\w+)")?/g;
+  while((m = re.exec(String(js||"")))) if(m[2].length >= 30) list.push({ name:m[1], id:m[2], tab:m[3], season:m[4]||"" });
+  return list;
+}
+function sportName_(name){ return normSport_(String(name||"").replace(/\s+and\s+/i, " & ")); }
+function addSport_(sport, season){
+  if(seasonOf_(sport)) return;
+  SEASONS.forEach(function(s){ if(season && s[0].toLowerCase().indexOf(season.toLowerCase()) === 0) s[1].push(sport); });
+}
+
+/* One team's schedule sheet as games. Throws if the text is not a schedule. Columns are found by
+   name, since each team's sheet orders them differently. */
+function parseTeamCsv_(text, sport, year){
+  var rows = Utilities.parseCsv(text), h = (rows[0]||[]).map(function(x){ return String(x).trim().toLowerCase(); });
+  var col = function(re){ for(var i=0;i<h.length;i++) if(re.test(h[i])) return i; return -1; };
+  var c = { date:col(/^date/), time:col(/^start|^time/), type:col(/^type/), category:col(/^category/), level:col(/^level/), opponent:col(/^opponent|^event/), location:col(/^location|^site/), notes:col(/^notes?/) };
+  if(c.date < 0 || c.level < 0 || c.opponent < 0) throw new Error("not a schedule sheet");
+  var today = todayStr_(), games = [];
+  rows.slice(1).forEach(function(r){
+    var cell = function(k){ return c[k] >= 0 ? String(r[c[k]]||"").trim() : ""; };
+    var label = cell("type"), type = cell("category") || label, opponent = cell("opponent"), location = cell("location");
+    var notes = cell("notes").replace(/\]\([^)]*\)/g, "]").replace(/https?:\/\/\S+/g, "");   // links hide digits that look like scores
+    var date = isoDate_(cell("date"));
+    if(!date || yearOf_(date) !== year) return;
+    if(/practice|try\s*-?\s*outs?\b|open gym|\boptional\b|parent meeting/i.test(type + " " + label)) return;
+    if(!opponent && !/league|game|match|meet|scrimmage|tournament|invit|playoff|final|dual/i.test(type)) return;
+    var home = isHome_(location);
+    if(/^(meet|scrimmage|tournament|match|game)?$/i.test(opponent)){     // the sheet names the event in another column
+      if(opponent && !normTypeKnown_(type)){ opponent = type.replace(/^scrimmage\s+(?=vs)/i, ""); type = /scrimmage/i.test(type) ? "Scrimmage" : ""; }
+      else if(!opponent && location && !home) opponent = location;
+    }
+    var score = date <= today ? scoreInNote_(notes, sport, opponent) : "";
+    if(!score && date < today && isUndecided_(opponent)) return;        // a playoff slot we never filled
+    var off = /^\W*(game\s+|match\s+)?(cancell?ed|postponed|rained out)\b|\brescheduled to\b/i.test(notes) && !/\b(postponed|rescheduled) (to|until) \d{1,2}(:\d\d)?\s*[ap]\.?m/i.test(notes);
+    games.push({ off:off, sport:sport, date:date, time:cell("time"), level:cell("level"), homeAway:isUndecided_(location) ? "" : home ? "Home" : "Away",
+                 opponent:opponent, location:location, type:type, score:score, senior:/senior\s*(night|day)/i.test(notes) });
+  });
+  // A called-off game leaves the list. If its result was typed on the old date, it goes to the makeup game.
+  var on = games.filter(function(g){
+    if(!g.off || !g.score) return !g.off;
+    var makeup = games.filter(function(x){ return !x.off && !x.score && x.level === g.level && oppKey_(x.opponent) === oppKey_(g.opponent) && x.date > g.date && x.date <= today && dayNum_(x.date) - dayNum_(g.date) <= 21; })[0];
+    if(makeup) makeup.score = g.score;
+    return !makeup;
+  });
+  on.off = games.filter(function(g){ return on.indexOf(g) < 0; });
+  return on;
+}
+
+/* Our score first: "W 20-12 (1-0)" is 20–12, "L 6-20" is 6–20, "Final: Los Altos 4, Fremont 3"
+   is 3–4. Two different results in one note can't be told apart, so neither is used. */
+function scoreInNote_(note, sport, opponent){
+  var found = {}, m, n = "(\\d{1,3}(?:\\.\\d+)?)";
+  var add = function(a, b, wl){
+    var lost = /^l/i.test(wl), won = /^w/i.test(wl);
+    if(!LOW_WINS.test(sport) && ((won && +a < +b) || (lost && +a > +b))){ var t = a; a = b; b = t; }   // "L 20-6", winner written first
+    found[a + "\u2013" + b] = true;
+  };
+  var re = new RegExp("\\b(W|L|T|Won|Win|Lost|Loss|Tie|Tied|Draw)\\b[\\s:,]+" + n + "\\s*[-\u2013]\\s*" + n + "(?![\\d/]|\\s*,\\s*\\d+\\s*[-\u2013])", "g");   // "W 25-20, 25-18" lists sets, not a score
+  while((m = re.exec(note))) add(m[2], m[3], m[1]);
+  var named = new RegExp("final\\W+([A-Za-z][A-Za-z.' ]*?)\\s+" + n + "\\s*,\\s*([A-Za-z][A-Za-z.' ]*?)\\s+" + n + "(?![\\d/])", "ig");
+  while((m = named.exec(note))){
+    var us1 = /^fremont\b/i.test(m[1]), us2 = /^fremont\b/i.test(m[3]);
+    if(us1 !== us2 && oppKey_(us1 ? m[3] : m[1]) === oppKey_(opponent)) add(us1 ? m[2] : m[4], us1 ? m[4] : m[2], "");
+  }
+  var all = Object.keys(found);
+  return all.length === 1 ? all[0] : "";
+}
+function normTypeKnown_(type){ return /^(non[- ]?league|league|scrimmage|tournament|playoffs?|dual meet|match|game|meet)?$/i.test(String(type||"").trim()); }
+/* At our school: "Fremont Pool", or a place with no school in its name ("Stadium", "Baseball Field"). */
+function isHome_(location){
+  var l = String(location||"").trim(), sports = SEASONS.map(function(x){ return x[1].join(" "); }).join(" ").toLowerCase().split(/[^a-z]+/);
+  var place = /^(main|aux|auxiliary|lower|upper|house|gym|gymnasium|stadium|pool|complex|fields?|outfield|courts?)$/;
+  return /^(fremont|fhs)\b/i.test(l) || (!!l && !l.toLowerCase().split(/[^a-z]+/).some(function(w){ return w && !place.test(w) && sports.indexOf(w) < 0; }));
+}
+/* No real name yet: blank, "TBA", "DA #4 or EC #4", "Winner of game 2". */
+function isUndecided_(o){ return isPlaceholder_(o) || /\bt(ba|bd)\b|\bwinner of\b|#\s*\d.*\bor\b/i.test(String(o||"")); }
+/* School year a date belongs to, by its first year: July 2026 to June 2027 is 2026. */
+function yearOf_(iso){ return +String(iso).slice(0,4) - (+String(iso).slice(5,7) < 7 ? 1 : 0); }
+function dayNum_(iso){ var p = String(iso).split("-"); return Date.UTC(+p[0], +p[1]-1, +p[2]) / 864e5; }
+/* "Thursday, Oct 8, 2026", "10/8/2026", "10/8", "2026-10-08" and "8-Oct" to 2026-10-08. A date with no year
+   is in the current school year. */
+function isoDate_(raw){
+  var s = String(raw||"").trim().replace(/^(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?,?\s+/i, ""), y, mo, d, m;
+  var mon = function(w){ return "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(w.slice(0,3).toLowerCase())/3 + 1; };
+  if((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))){ y=+m[1]; mo=+m[2]; d=+m[3]; }
+  else if((m = s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/))){ mo=+m[1]; d=+m[2]; y=+(m[3]||0); }
+  else if((m = s.match(/^([a-z]{3,9})\.?\s+(\d{1,2})(?:[a-z]{2})?(?:,?\s*(\d{4}))?/i))){ mo=mon(m[1]); d=+m[2]; y=+(m[3]||0); }
+  else if((m = s.match(/^(\d{1,2})[\s\-]([a-z]{3,9})\.?,?[\s\-]*(\d{4})?/i))){ d=+m[1]; mo=mon(m[2]); y=+(m[3]||0); }
+  else return "";
+  if(!(mo >= 1 && mo <= 12 && mo % 1 === 0 && d >= 1 && d <= 31)) return "";
+  if(y && y < 100) y += 2000;
+  if(!y) y = yearOf_(todayStr_()) + (mo < 7 ? 1 : 0);
+  return y + "-" + ("0"+mo).slice(-2) + "-" + ("0"+d).slice(-2);
+}
+
+/* The athletics results feed. An empty one is a normal answer (it is empty between seasons). */
+function parseFeed_(text){
+  var data = JSON.parse(text), res = { ok:true, season:data.season||"", games:[], index:{} }, results = [];
+  if(!data.programs) throw new Error("not the results feed");
   data.programs.forEach(function(p){
-    var sport = normSport_(p.sport || "");
+    var sport = sportName_(p.sport || "");
     var handle = function(x, isResult){
       var date = x.date || ""; if(!sport || !date) return;
       var lvl = String(x.level || "").trim();
@@ -270,20 +490,22 @@ function scoreIndex_(results){
   var idx = { exact:{}, byLevel:{} };
   results.forEach(function(x){
     if(!x.score) return;
-    idx.exact[skey_(x.sport,x.date,x.level)+"|"+oppKey_(x.opp)] = x.score;
+    var id = skey_(x.sport,x.date,x.level)+"|"+oppKey_(x.opp);
+    idx.exact[id] = idx.exact[id] && idx.exact[id] !== x.score ? "?" : x.score;   // two games that day: can't tell which is which
     var k = skey_(x.sport,x.date,x.level);
     (idx.byLevel[k] = idx.byLevel[k] || []).push(x);
   });
   return idx;
 }
+function exactScore_(idx, g){ var s = idx && idx.exact ? idx.exact[gameKey_(g)] : ""; return s && s !== "?" ? s : ""; }
 function scoreFor_(idx, sport, date, level, opp){
   if(!idx || !idx.exact) return "";
   date = dnorm_(date); level = String(level||"").trim();
   var s = idx.exact[skey_(sport,date,level)+"|"+oppKey_(opp)];
-  if(s) return s;
+  if(s) return s === "?" ? "" : s;
   // Same level, one game that day, and the opponent isn't clearly someone else (e.g. "vs Gunn" vs "Gunn HS").
   var list = idx.byLevel[skey_(sport,date,level)] || [];
-  if(list.length === 1 && (!oppKey_(opp) || !oppKey_(list[0].opp) || oppKey_(list[0].opp).indexOf(oppKey_(opp)) >= 0 || oppKey_(opp).indexOf(oppKey_(list[0].opp)) >= 0)) return list[0].score;
+  if(list.length === 1 && (!oppKey_(opp) || !oppKey_(list[0].opp) || alike_(opp, list[0].opp))) return list[0].score;
   // The feed left the level blank (one Girls Water Polo game): match on opponent only.
   var blank = idx.byLevel[skey_(sport,date,"")] || [];
   for(var i=0;i<blank.length;i++){ if(oppKey_(blank[i].opp) && oppKey_(blank[i].opp) === oppKey_(opp)) return blank[i].score; }
@@ -294,57 +516,119 @@ function oppKey_(o){
   return k.replace(/^(mtview|mtnview|mountainview)$/, "mountainview").replace(/^mcdonald$/, "macdonald");
 }
 
-/* ---------- Fast score sync: only the score and section cells change ---------- */
-function setupScoreSync(){
-  ScriptApp.getProjectTriggers().forEach(function(t){
-    if(t.getHandlerFunction() === "syncScores") ScriptApp.deleteTrigger(t);
-  });
-  ScriptApp.newTrigger("syncScores").timeBased().everyMinutes(SCORE_EVERY_MIN).create();
-  PropertiesService.getScriptProperties().deleteProperty("scoresLastRun");
-  syncScores();
+/* ---------- The tab ---------- */
+function sportsSheet_(){
+  var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(EVENTS_ID);
+  return ss.getSheetByName(SPORTS_TAB) || ss.insertSheet(SPORTS_TAB);
 }
 
-function syncScores(){
-  var props = PropertiesService.getScriptProperties();
-  var now = new Date();
-  var hour = +Utilities.formatDate(now, "America/Los_Angeles", "H");
-  var last = +(props.getProperty("scoresLastRun") || 0);
-  var inGameHours = hour >= GAME_HOURS[0] && hour < GAME_HOURS[1];
-  if(!inGameHours && now.getTime() - last < 55*60*1000) return;   // quiet hours: hourly is enough
+/* The game rows now in the tab, with y flags, scores and hand-picked (red) senior nights. */
+function readTab_(sh){
+  var lr = sh.getLastRow(), lc = sh.getLastColumn();
+  if(lr < 2) return [];
+  var vals = sh.getRange(1,1,lr,lc).getDisplayValues(), bgs = sh.getRange(1,1,lr,lc).getBackgrounds();
+  var h = vals[0].map(function(x){ return String(x).trim().toLowerCase(); }), at = {};
+  HEADER.forEach(function(name, i){ var j = h.indexOf(name.toLowerCase()); at[name] = j >= 0 ? j : i; });
+  var rows = [], season = "";
+  vals.forEach(function(r, i){
+    if(/^(fall|winter|spring) sports$/i.test(r[0])) season = r[0].split(" ")[0];
+    var cell = function(k){ return String(r[at[k]]||"").trim(); }, date = dnorm_(cell("date"));
+    if(!i || !cell("sport") || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;       // header, banner and blank rows
+    addSport_(cell("sport"), season);           // a team that left the team list keeps its rows
+    // Every senior night row is painted. A person adds one by coloring a row red, and undoes it by clearing the color.
+    var reds = [bgs[i][at.sport], bgs[i][at.opponent]].filter(hexReddish_);
+    var red = reds.some(function(c){ return String(c).toUpperCase() !== C_SENIOR; });
+    rows.push({ row:i+1, sport:cell("sport"), date:date, time:cell("time"), level:cell("level"), homeAway:cell("homeAway"),
+      opponent:cell("opponent"), location:cell("location"), type:cell("type"), section:cell("section"), score:cell("score"),
+      push:/^y(es)?$/i.test(cell("push")), picked:red, senior:red || (reds.length > 0 && /^y(es)?$/i.test(cell("seniorNight"))) });
+  });
+  return rows;
+}
 
-  var api = fetchApi_();
-  if(!api.ok) return;                                               // feed down: keep the scores we have
-  var lock = LockService.getScriptLock();
-  if(!lock.tryLock(30000)) return;                                  // a rebuild is running; try next time
-  try{
-    props.setProperty("scoresLastRun", String(now.getTime()));
-    var ss = SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(EVENTS_ID);
-    var sh = ss.getSheetByName(SPORTS_TAB); if(!sh) return;
-    var n = sh.getLastRow() - 1; if(n < 1) return;
-    var vals = sh.getRange(2, 1, n, NCOLS).getDisplayValues();
-    var today = todayStr_(), changed = 0;
-    var out = vals.map(function(r){
-      var date = dnorm_(r[2]), section = r[11], score = r[12];
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [section, score];   // banner / header rows
-      var sc = scoreFor_(api.index, r[1], date, r[5], r[7]);
-      var sec = (sc || date < today) ? "result" : "upcoming";
-      if(sc !== score || sec !== section) changed++;
-      return [sec, sc];
+function buildRows_(games, today){
+  var t = { out:[HEADER], banners:[], heads:[], seniors:[], picked:[], pushed:[] };
+  SEASONS.forEach(function(season){
+    var list = games.filter(function(g){ return season[1].indexOf(g.sport) >= 0; });
+    if(!list.length) return;
+    t.out.push(blankRow_(season[0])); t.banners.push(t.out.length);
+    season[1].forEach(function(sp){
+      var sg = list.filter(function(g){ return g.sport === sp; });
+      if(!sg.length) return;
+      sg.sort(function(a,b){ return a.date !== b.date ? (a.date < b.date ? -1 : 1) : timeMin_(a.time) - timeMin_(b.time); });
+      t.out.push(blankRow_(sp + "  \u00b7  " + noun_(sp,true).toUpperCase())); t.heads.push(t.out.length);
+      sg.forEach(function(g){
+        var title = ((g.senior?"SENIOR NIGHT - ":"") + g.sport + (g.level?(" "+g.level):"") +
+                     (g.homeAway?(" "+g.homeAway):"") + (g.opponent?(" vs "+g.opponent):"")).trim();
+        t.out.push([ g.push?"y":"", g.sport, g.date, dayName_(g.date), g.time||"", g.level||"", g.homeAway||"",
+                     g.opponent||"", g.location||"", normType_(g.type), kindOf_(g.type), sectionOf_(g.date, g.score, today), g.score||"", g.senior?"YES":"", title ]);
+        if(g.push) t.pushed.push(t.out.length);
+        if(g.senior) (g.picked ? t.picked : t.seniors).push(t.out.length);
+      });
     });
-    if(changed){
-      var rng = sh.getRange(2, 12, n, 2);
-      rng.setNumberFormat("@");
-      // Merged banner rows: only write the game rows, in contiguous runs.
-      var start = -1;
-      for(var i=0;i<=n;i++){
-        var isGame = i < n && /^\d{4}-\d{2}-\d{2}$/.test(dnorm_(vals[i][2]));
-        if(isGame && start < 0) start = i;
-        if(!isGame && start >= 0){ sh.getRange(2+start, 12, i-start, 2).setValues(out.slice(start, i)); start = -1; }
-      }
-    }
-    var stamp = Utilities.formatDate(now, "America/Los_Angeles", "MMM d, yyyy h:mm a");
-    sh.getRange(2, NCOLS+2).setValue("Scores checked " + stamp + " (" + changed + " changed)");
-  } finally { lock.releaseLock(); }
+  });
+  return t;
+}
+function sectionOf_(date, score, today){ return (date < today || (score && date <= today)) ? "result" : "upcoming"; }
+
+/* Writes over the old rows in one go. The tab is never emptied first, so a run that stops halfway
+   can't lose anything and the site never reads a blank tab. */
+function writeTab_(sh, t){
+  var n = t.out.length, last = Math.max(n, sh.getLastRow()), all = t.out.slice();
+  while(all.length < last) all.push(blankRow_(""));
+  if(sh.getMaxRows() < last) sh.insertRowsAfter(sh.getMaxRows(), last - sh.getMaxRows());
+  var rng = sh.getRange(1,1,last,NCOLS);
+  try{ sh.getBandings().forEach(function(b){ b.remove(); }); }catch(e){}
+  rng.breakApart();
+  rng.setNumberFormat("@");              // keep dates and times as plain text for the site and app
+  rng.setValues(all);
+  rng.setBackground(C_WHITE).setFontColor(C_HEAD_FG).setFontWeight("normal").setFontSize(10).setHorizontalAlignment("left").setVerticalAlignment("bottom");
+  sh.setRowHeights(1, last, 21);
+  sh.getRange(1,1,1,NCOLS).setFontWeight("bold").setBackground("#5F0C03").setFontColor("#FFFFFF");
+  sh.setFrozenRows(1);
+  t.banners.forEach(function(r){
+    sh.getRange(r,1,1,NCOLS).merge().setBackground(C_BANNER_BG).setFontColor(C_BANNER_FG)
+      .setFontWeight("bold").setFontSize(14).setHorizontalAlignment("center").setVerticalAlignment("middle");
+    sh.setRowHeight(r,34);
+  });
+  t.heads.forEach(function(r){
+    sh.getRange(r,1,1,NCOLS).merge().setBackground(C_HEAD_BG).setFontColor(C_HEAD_FG).setFontWeight("bold").setFontSize(12);
+    sh.setRowHeight(r,26);
+  });
+  [[t.pushed,C_PUSH],[t.seniors,C_SENIOR],[t.picked,C_PICKED]].forEach(function(x){
+    x[0].forEach(function(r){ sh.getRange(r,1,1,NCOLS).setBackground(x[1]).setFontWeight("bold"); });
+  });
+  sh.getRange(1, PUSH_COL).setNote("Type y here to push this game to the app. Blank = not shown.");
+  sh.setColumnWidth(PUSH_COL, 54);
+  sh.getRange(1,NCOLS+2).setValue("Auto-updated " + stamp_(new Date()) + " \u2014 " + (n-1) + " rows, full season");
+  try{ sh.autoResizeColumns(2, NCOLS-1); }catch(e){}
+}
+function blankRow_(label){ var r=[label]; for(var i=1;i<NCOLS;i++) r.push(""); return r; }
+function stamp_(d){ return Utilities.formatDate(d, "America/Los_Angeles", "MMM d, yyyy h:mm a"); }
+function sourceNote_(src){
+  var bad = src.teams.filter(function(t){ return t.problem; }).map(function(t){ return t.sport + " (" + t.problem + ")"; });
+  return "Sources: " + (src.teams.length - bad.length) + " of " + src.teams.length + " team sheets used" +
+    (bad.length ? ", kept as they were: " + bad.join(", ") : "") + ". Results feed: " +
+    (!src.feed.ok ? "could not be read" : src.feed.games.length ? src.feed.games.length + " games" : "empty") + ".";
+}
+
+/* ---------- Small helpers ---------- */
+function copy_(g){ var o = {}; for(var k in g) o[k] = g[k]; return o; }
+function hexReddish_(hex){
+  var mm=/^#?([0-9a-fA-F]{6})$/.exec(String(hex||"").trim()); if(!mm) return false;
+  var n=parseInt(mm[1],16), R=(n>>16)&255, G=(n>>8)&255, B=n&255;
+  return R>=200 && (R-G)>=25 && (R-B)>=25;
+}
+
+/* scrimmage vs real game */
+function kindOf_(type){ return /scrimmage/i.test(String(type||"")) ? "Scrimmage" : "Game"; }
+function normType_(type){
+  var t=String(type||"").trim();
+  if(!t) return "Game";
+  if(/scrimmage/i.test(t)) return "Scrimmage";
+  if(/tournament/i.test(t)) return "Tournament";
+  if(/non[- ]?league/i.test(t)) return "Non-League";
+  if(/league/i.test(t)) return "League";
+  return t.charAt(0).toUpperCase()+t.slice(1);
 }
 
 function noun_(sport,plural){
@@ -363,10 +647,7 @@ function normSport_(s){
 }
 function skey_(sport,date,level){ return (String(sport)+"|"+String(date)+"|"+String(level)).toLowerCase(); }
 function isPlaceholder_(opp){ return /^(meet|tba|tbd|at opponent|vs opponent)?$/i.test(String(opp||"").trim()); }
-function gkey_(g){ return (String(g.sport)+"|"+String(g.date)+"|"+String(g.level||"")+"|"+String(g.opponent||"")).toLowerCase(); }
 function dnorm_(v){ if(v && typeof v.getMonth==="function"){ var m=("0"+(v.getMonth()+1)).slice(-2),d=("0"+v.getDate()).slice(-2); return v.getFullYear()+"-"+m+"-"+d; } var t=String(v||"").trim(); var mm=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); return mm?(mm[1]+"-"+("0"+mm[2]).slice(-2)+"-"+("0"+mm[3]).slice(-2)):t; }
-function pkey_(sport,date,level){ return (String(sport||"").trim()+"|"+dnorm_(date)+"|"+String(level||"").trim()).toLowerCase(); }
-function isSenior_(g){ return SENIOR_NIGHTS.some(function(s){ return s.sport===g.sport && s.date===g.date && (!s.level || s.level===String(g.level||"").trim()); }); }
 function dayName_(date){ var m=String(date||"").match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return ""; var d=new Date(+m[1],+m[2]-1,+m[3]); return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][d.getDay()]; }
 function timeMin_(t){ var m=String(t||"").match(/(\d+):(\d+)\s*(AM|PM)/i); if(!m) return 9999; var h=+m[1]%12; if(/PM/i.test(m[3])) h+=12; return h*60+(+m[2]); }
 function todayStr_(){ var d=new Date(new Date().toLocaleString("en-US",{timeZone:"America/Los_Angeles"})); var mm=("0"+(d.getMonth()+1)).slice(-2), dd=("0"+d.getDate()).slice(-2); return d.getFullYear()+"-"+mm+"-"+dd; }

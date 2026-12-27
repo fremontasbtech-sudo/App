@@ -26,14 +26,14 @@ Owned by the ASB Tech Google account since 2026-12-15. **The Events sheet is pri
 
 ## 4. Apps Script (.gs) projects & triggers
 - **Project `1S9azdp7khGEAuDrry1SoMNPk2FcTlU7qlJwXuaJgoGyH4GNvR4jqz6_5`** ("ASB sports sync (writes the Sports tab)", owned by ASB Tech since 2026-12-15) — the live one, opened from the Events sheet under Extensions → Apps Script. The old project `1URTnVi…` is renamed "OLD sports sync - do not run"; its triggers are deleted, and running it again would fight over the Sports tab. Contains:
-  - `SportsSync` → function **`syncSports`**, time trigger **every 3 hours**, and `syncScores` **every 5 minutes** (KEEP both; `setupSportsSync` and `setupScoreSync` recreate them, and must be run signed in as ASB Tech). Embeds the full posted season and merges live scores; writes the **Sports** tab (fall→winter→spring, dividers, `push` column, scrimmage/game `kind`). `EVENTS_ID = 11Pm2zUc…`. Open editor: `script.google.com/home/projects/1S9azdp7khGEAuDrry1SoMNPk2FcTlU7qlJwXuaJgoGyH4GNvR4jqz6_5/edit`.
+  - `SportsSync` → function **`syncSports`**, time trigger **every 3 hours**, and `syncScores` **every 5 minutes** (KEEP both; `setupSportsSync` and `setupScoreSync` recreate them, and must be run signed in as ASB Tech). Games, scores and senior nights come from each team's own schedule sheet (the ones fremontathletics.org shows; the list of teams is read from https://fremontathletics.org/fhs-schedule.js, and a score is the "W 20-12" in the Notes column). The athletics results feed only fills a score the team sheet lacks. A source that is empty or down never removes a score, a flag or a team already in the tab. Column Q says when each ran and which source could not be read. Tests: `node backend/tests/sports-sync.test.mjs`. Writes the **Sports** tab (fall→winter→spring, dividers, `push` column, scrimmage/game `kind`). `EVENTS_ID = 11Pm2zUc…`. Open editor: `script.google.com/home/projects/1S9azdp7khGEAuDrry1SoMNPk2FcTlU7qlJwXuaJgoGyH4GNvR4jqz6_5/edit`.
   - `FeaturedEvents` → function `syncFeaturedEvents`, **trigger DELETED** (it overwrote the events `featured` column from red highlights and failed ~95%). Do not recreate it — featured is now purely the typed `y`.
   - Note: you cannot edit the Monaco code via browser automation (cross-origin iframe) — changes require a human paste, but you CAN click the editor's **Run** button and delete triggers from the Triggers page.
 - **Rogue project `1i5HiASGgEfR1Lm3qy0rCecLIKd1hnvxvmwgPeDE1ZdYI2k4YHJM83-Gz`** — an OLD sports sync that wrote the Sports tab in the events schema every 3h and fought `syncSports`. **TRASHED** (Drive trash). Do not restore.
 - **Fire Bucks backend** — `backend/Code.gs` (bound Apps Script web app; `doGet/doPost`) handles Fire Bucks grants/balances, spirit submissions, leaderboard. `CONFIG.apiUrl` in `app.js` / `API_URL` in `teacher.html`.
 
 ## 5. External feeds
-- **Athletics results/games JSON (scores):** `https://script.google.com/macros/s/AKfycby_2RTRuFEiIRdoNQtzbuUQzSGCGJ3G_p7CxNrqcqOcQiPk268kXu63uLf21GIT5RfQ/exec?view=results`. Used by `syncSports` (server-side) and by the app (`SPORTS_FEED`, JSONP) to overlay live scores. Games only; ~4-week window.
+- **Athletics results/games JSON (scores):** `https://script.google.com/macros/s/AKfycby_2RTRuFEiIRdoNQtzbuUQzSGCGJ3G_p7CxNrqcqOcQiPk268kXu63uLf21GIT5RfQ/exec?view=results`. Read only by `SportsSync.gs`, as a second source after the team sheets. One season at a time; empty since 2026-11-30.
 - **Athletics site:** `https://www.fremonthsathletics.org` (+ per-sport `/‹slug›`). Real links used on the Sports tab: `/register-clearance`, `/shop`, `https://fhsathleticsboosters.org/` (donate), `/news`, `/calendar`, `/contact`.
 
 ## 6. Felipe chatbot (`FirebirdHub/api/ask.js`)
@@ -49,7 +49,6 @@ Owned by the ASB Tech Google account since 2026-12-15. **The Events sheet is pri
 SPIRIT_SHEET = …/1gS0bbOG…/gviz/tq?tqx=out:csv&gid=0
 EVENTS_SHEET = …/11Pm2zUc…/gviz/tq?tqx=out:csv&gid=0
 SPORTS_SHEET = …/11Pm2zUc…/gviz/tq?tqx=out:csv&sheet=Sports
-SPORTS_FEED  = …/AKfycby_2RTRuF…/exec   (JSONP scores overlay)
 CLUB_SHEET   = ""  (empty → hardcoded seed; wire 1IQo9QG0… to go live)
 chatbot      → POST /api/ask  {question}
 ```

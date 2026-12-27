@@ -33,8 +33,8 @@ Add `&_cb=<timestamp>` to bypass gviz's ~5-min cache when you need it fresh.
 - **Senior nights** (badged): Football Oct 22 (vs Los Altos), Field Hockey Oct 26, Girls Tennis Oct 29.
 
 ### Where the Sports tab comes from (for further updates)
-- An Apps Script, **`SportsSync.gs`**, writes the Sports tab on a 3-hour trigger. It embeds the full posted season (fall + winter) and merges **live scores** from the athletics feed. It lives in the ASB Tech Apps Script project "ASB sports sync (writes the Sports tab)", bound to the Events sheet. (An older rogue "Untitled project" that wrote the tab in a different format has been deleted — do not recreate a second sports writer; two scripts fighting over the `Sports` tab is what caused earlier chaos.)
-- **Athletics feed** (games + scores, JSONP): `https://script.google.com/macros/s/AKfycby_2RTRuFEiIRdoNQtzbuUQzSGCGJ3G_p7CxNrqcqOcQiPk268kXu63uLf21GIT5RfQ/exec?view=results`
+- An Apps Script, **`SportsSync.gs`**, writes the Sports tab on a 3-hour trigger. Games, scores and senior nights come from each team's own schedule sheet (the ones fremontathletics.org shows; the list of teams is read from https://fremontathletics.org/fhs-schedule.js, and a score is the "W 20-12" in the Notes column). The athletics results feed only fills a score the team sheet lacks. A source that is empty or down never removes a score, a flag or a team already in the tab. It lives in the ASB Tech Apps Script project "ASB sports sync (writes the Sports tab)", bound to the Events sheet. (An older rogue "Untitled project" that wrote the tab in a different format has been deleted — do not recreate a second sports writer; two scripts fighting over the `Sports` tab is what caused earlier chaos.)
+- **Athletics feed** (one season at a time, empty between seasons; read only by `SportsSync.gs`): `https://script.google.com/macros/s/AKfycby_2RTRuFEiIRdoNQtzbuUQzSGCGJ3G_p7CxNrqcqOcQiPk268kXu63uLf21GIT5RfQ/exec?view=results`
 - **Athletics site** (schedules, rosters, register, shop, boosters, contact): `https://www.fremonthsathletics.org` and per-sport pages `.../<slug>`.
 
 ---

@@ -725,31 +725,9 @@ function activeSports(){
 const SPORT_SLUG = {"Football":"football","Cross Country":"cross-country","Field Hockey":"field-hockey","Flag Football":"flag-football","Girls Tennis":"girls-tennis","Girls Volleyball":"girls-volleyball","Boys Water Polo":"boys-water-polo","Girls Water Polo":"girlswaterpolo","Boys Basketball":"boys-basketball","Girls Basketball":"girls-basketball","Boys Soccer":"boys-soccer","Girls Soccer":"girls-soccer","Wrestling":"wrestling","Badminton":"badminton","Baseball":"baseball","Softball":"softball","Golf":"golf","Swimming & Diving":"swimming-and-diving","Boys Tennis":"boys-tennis","Track & Field":"track-and-field","Boys Volleyball":"boys-volleyball"};
 function sportPage(s){ return "https://www.fremonthsathletics.org/" + (SPORT_SLUG[s]||""); }
 
-const EVENTS_API = "https://www.fremontasb.org/api/events";
 var SPORTS_SKELETON = '<div class="grid cols2">' +
   '<div class="ticket skel"><div class="stub"></div><div class="body"><span class="skl w60"></span><span class="skl w40"></span><span class="skl w80"></span></div></div>'.repeat(4) +
   '</div>';
-// Scores for pinned and senior-night games: the website merges the athletics results feed
-// server-side and CDN-caches it. Matched on sport + date + level only, so a JV score can
-// never land on the Varsity game.
-async function loadSportsScoresFast(){
-  try{
-    const res = await fetch(EVENTS_API); if(!res.ok) return;
-    const data = await res.json();
-    const games = Array.isArray(data.games) ? data.games : [];
-    if(!games.length || !sportsGames) return;
-    const key = function(x){ return [x.sport, x.date, x.level].join("|").toLowerCase(); };
-    const map = {};
-    games.forEach(function(x){ if(x.score) map[key(x)] = x.score; });
-    let hit = false;
-    sportsGames.forEach(function(g){
-      if(g.score) return;
-      const r = map[key(g)];
-      if(r){ g.score = r; g.section = "result"; hit = true; }
-    });
-    if(hit){ writeSportsCache(); renderSports(); if(typeof renderEvents==="function") renderEvents(); }
-  }catch(e){}
-}
 // The parsed schedule is cached so Sports paints instantly on open, at any age (the
 // "Schedule updated" line says how fresh it is), then refreshes in the background.
 const SPORTS_CACHE_KEY = "fh_sports_v4";
@@ -798,7 +776,6 @@ async function loadSports(force){
       renderSports();
       if(typeof renderEvents==="function") renderEvents();
     } else { writeSportsCache(); updateSportsStamp(); }
-    loadSportsScoresFast();
   }catch(e){
     scheduleSportsRetry(); // keep whatever is on screen; try again quietly
   }finally{
