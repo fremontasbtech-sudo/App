@@ -38,7 +38,7 @@ function setup() {
   });
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty("TEACHER_PIN")) {
-    props.setProperty("TEACHER_PIN", "0000"); // PLACEHOLDER ONLY — set the real PIN in Project Settings > Script Properties > TEACHER_PIN before using
+    props.setProperty("TEACHER_PIN", "0000"); // PLACEHOLDER ONLY: grants stay off until it is changed in Project Settings > Script Properties > TEACHER_PIN
   }
 }
 
@@ -52,7 +52,7 @@ function doGet(e) {
       case "leaderboard": return json_(getLeaderboard_());
       default:            return json_({ ok: false, error: "unknown action" });
     }
-  } catch (err) { return json_({ ok: false, error: String(err) }); }
+  } catch (err) { console.error(err); return json_({ ok: false, error: "server error" }); }
 }
 
 function doPost(e) {
@@ -66,13 +66,17 @@ function doPost(e) {
       case "feedback": return json_(submitFeedback_(body));
       default:         return json_({ ok: false, error: "unknown action" });
     }
-  } catch (err) { return json_({ ok: false, error: String(err) }); }
+  } catch (err) { console.error(err); return json_({ ok: false, error: "server error" }); }
 }
 
 /* ---------- Fire Bucks ---------- */
 function grantBucks_(b) {
-  var pin = PropertiesService.getScriptProperties().getProperty("TEACHER_PIN");
-  if (!b.pin || String(b.pin) !== String(pin)) return { ok: false, error: "wrong PIN" };
+  var pin = String(PropertiesService.getScriptProperties().getProperty("TEACHER_PIN") || "");
+  if (!pin || pin === "0000") return { ok: false, error: "teacher PIN not set up" };
+  // 20 wrong PINs in 10 minutes pauses grants for everyone until the 10 minutes pass.
+  var cache = CacheService.getScriptCache(), misses = Number(cache.get("pin-misses") || 0);
+  if (misses >= 20) return { ok: false, error: "too many tries, wait 10 minutes" };
+  if (String(b.pin || "") !== pin) { cache.put("pin-misses", String(misses + 1), 600); return { ok: false, error: "wrong PIN" }; }
 
   var sid = String(b.sid || "").trim();
   var amount = Math.round(Number(b.amount));
@@ -85,8 +89,8 @@ function grantBucks_(b) {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var students = ss.getSheetByName("students");
     var row = findStudentRow_(students, sid);
-    var name = String(b.name || "").slice(0, 60);
-    var grade = String(b.grade || "").slice(0, 2);
+    var name = text_(b.name, 60);
+    var grade = text_(b.grade, 2);
     var balance;
     if (row === -1) {
       balance = amount;
@@ -99,7 +103,7 @@ function grantBucks_(b) {
       if (grade) students.getRange(row, 3).setValue(grade);
     }
     ss.getSheetByName("transactions")
-      .appendRow([new Date(), sid, name, grade, amount, String(b.reason || "").slice(0, 80), String(b.teacher || "teacher").slice(0, 40)]);
+      .appendRow([new Date(), sid, name, grade, amount, text_(b.reason, 80), text_(b.teacher || "teacher", 40)]);
     return { ok: true, balance: balance };
   } finally { lock.releaseLock(); }
 }
@@ -142,7 +146,7 @@ function submitSpirit_(b) {
       }
     }
   }
-  sh.appendRow([new Date(), String(b.name || "").slice(0, 60), String(b.grade || "").slice(0, 2), sid, day, "pending"]);
+  sh.appendRow([new Date(), text_(b.name, 60), text_(b.grade, 2), sid, text_(day, 20), "pending"]);
   return { ok: true };
 }
 
@@ -166,11 +170,16 @@ function submitFeedback_(b) {
   var msg = String(b.message || "").trim().slice(0, 2000);
   if (!msg) return { ok: false, error: "empty message" };
   SpreadsheetApp.getActiveSpreadsheet().getSheetByName("feedback")
-    .appendRow([new Date(), msg, String(b.name || "").slice(0, 60)]);
+    .appendRow([new Date(), text_(msg, 2000), text_(b.name, 60)]);
   return { ok: true };
 }
 
 /* ---------- helpers ---------- */
+// Text typed by a person, stored as text: Sheets never reads it as a formula, a date or a number.
+function text_(v, max) {
+  var s = String(v || "").slice(0, max);
+  return s ? "'" + s : "";
+}
 function findStudentRow_(sheet, sid) {
   var last = sheet.getLastRow();
   if (last < 2) return -1;

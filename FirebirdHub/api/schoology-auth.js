@@ -17,18 +17,15 @@ const COOKIE = "fh_sgy_rt";
 const HOME = "https://firebirdhub.vercel.app";
 // marker/build.mjs adds the review copy's addresses to this list when that project builds.
 const ALLOWED_ORIGINS = [HOME, "https://app-sigma-woad-53.vercel.app"];
-function okOrigin(o){
-  return ALLOWED_ORIGINS.includes(o) ||
-    /^https:\/\/app-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o) ||
-    /^https:\/\/firebirdhub-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o) ||
-    /^http:\/\/localhost:\d{2,5}$/.test(o);
-}
+// The address this request came to (a preview deployment, or localhost while testing).
 function selfOrigin(req){
-  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
-  const proto = /^localhost(:\d+)?$/.test(host) ? "http" : "https";
-  const o = proto + "://" + host;
-  return okOrigin(o) ? o : HOME;
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+  if(/^localhost(:\d{2,5})?$/.test(host)) return "http://" + host;
+  const o = "https://" + host;
+  return ALLOWED_ORIGINS.includes(o) || /^[a-z0-9-]+\.vercel\.app$/.test(host) ? o : HOME;
 }
+// A student is only ever sent back to an address on the list, or to the one they started from.
+function okOrigin(o, self){ return ALLOWED_ORIGINS.includes(o) || o === self; }
 function cookies(req){
   const out = {};
   String(req.headers.cookie || "").split(";").forEach(c => { const i = c.indexOf("="); if(i > 0) out[c.slice(0, i).trim()] = c.slice(i + 1).trim(); });
@@ -52,7 +49,7 @@ export default async function handler(req, res){
   if(q.ready){ res.setHeader("Cache-Control", "no-store"); res.status(200).json({ ready: configured() }); return; }
 
   if(q.start){
-    const ret = okOrigin(String(q.return || "")) ? String(q.return) : self;
+    const ret = okOrigin(String(q.return || ""), self) ? String(q.return) : self;
     if(!configured()){ back(res, ret, "sgyautherr=setup"); return; }
     try{
       const rt = await tokenCall("/oauth/request_token", "", "");
@@ -72,7 +69,7 @@ export default async function handler(req, res){
   // Callback from Schoology.
   const st = unseal(cookies(req)[COOKIE]);
   setCookie(res, "", 0, secure);
-  const ret = st && okOrigin(st.r) ? st.r : self;
+  const ret = st && okOrigin(st.r, self) ? st.r : self;
   if(!st || Date.now() - (st.at || 0) > 15 * 60 * 1000){ back(res, ret, "sgyautherr=expired"); return; }
   if(q.oauth_token && String(q.oauth_token) !== st.t){ back(res, ret, "sgyautherr=expired"); return; }
   if(q.denied || q.error){ back(res, ret, "sgyautherr=denied"); return; }

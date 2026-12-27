@@ -12,13 +12,13 @@
 // Run from the App repo. The token comes from .git/.sudo-credentials (never printed).
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { readMeta, replaceMeta } from "../FirebirdHub/api/marker.js";
 
 const REPO = "fremontasbtech-sudo/App";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const cred = (await fs.readFile(path.join(ROOT, ".git", ".sudo-credentials"), "utf8")).trim();
 const TOKEN = (cred.match(/^https:\/\/[^:]+:([^@]+)@/) || [])[1];
 if (!TOKEN) { console.error("no token in .git/.sudo-credentials"); process.exit(1); }
-const META_RE = /<!-- marker-meta\n([\s\S]*?)\n-->/;
 
 async function gh(p, opts = {}) {
   const r = await fetch("https://api.github.com/repos/" + REPO + p, {
@@ -29,7 +29,7 @@ async function gh(p, opts = {}) {
   if (!r.ok) { console.error(`GitHub ${r.status} on ${p}`); process.exit(1); }
   return r.json();
 }
-const parse = (issue) => { const m = (issue.body || "").match(META_RE); return m ? JSON.parse(m[1].replace(/--\\>/g, "-->")) : null; };
+const parse = (issue) => readMeta(issue.body);
 
 function line(issue, meta) {
   const t = meta.target || {};
@@ -67,7 +67,7 @@ if (cmd === "open" || cmd === "all") {
     meta.reply = text;
     await gh(`/issues/${n}/comments`, { method: "POST", body: JSON.stringify({ body: text }) });
   }
-  const body = issue.body.replace(META_RE, "<!-- marker-meta\n" + JSON.stringify(meta).replace(/-->/g, "--\\>") + "\n-->");
+  const body = replaceMeta(issue.body, meta);
   const patch = { body };
   if (cmd === "done") Object.assign(patch, { state: "closed", state_reason: "completed" });
   if (cmd === "skip") Object.assign(patch, { state: "closed", state_reason: "not_planned" });

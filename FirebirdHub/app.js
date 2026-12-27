@@ -47,7 +47,10 @@ const SGY_RETURN = (function(){
   const m = location.hash.match(/^#sgyauth(err)?=([\w-]{1,2048})$/);
   if(!m) return null;
   try{ history.replaceState(null, "", location.pathname + location.search + "#schedule"); }catch(e){ location.hash = "schedule"; }
-  return m[1] ? { error: m[2] } : { token: m[2] };
+  if(m[1]) return { error: m[2] };
+  // Only finish a sign-in that was started in this browser (see "oauth" below), not one from a link.
+  let began = 0; try{ began = +localStorage.getItem("fh_sgy_began") || 0; localStorage.removeItem("fh_sgy_began"); }catch(e){}
+  return Date.now() - began < 20*60*1000 ? { token: m[2] } : { error: "expired" };
 })();
 const SHARE_ICO = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v7h14v-7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 let shareItems = {};
@@ -1558,7 +1561,7 @@ function renderFeed(items){
   const ul = document.getElementById("bbFeed");
   if(!items || !items.length){ ul.innerHTML = '<li class="empty">Nothing yet. Go earn some!</li>'; return; }
   ul.innerHTML = items.map(t =>
-    '<li><span class="bb-amt">+'+t.amount+'</span><span class="bb-why">'+t.reason+'</span><span class="bb-when">'+t.when+'</span></li>'
+    '<li><span class="bb-amt">+'+clubEsc(t.amount)+'</span><span class="bb-why">'+clubEsc(t.reason)+'</span><span class="bb-when">'+clubEsc(t.when)+'</span></li>'
   ).join("");
 }
 
@@ -2946,6 +2949,10 @@ function sgyOpenDialog(){
   if(!d.open) d.showModal();
   const f = document.getElementById("sgyFeed"); if(f) f.focus();
 }
+// Marks that this browser started "Sign in with Schoology" (auxclick: opened in a new tab).
+["click","auxclick"].forEach(function(t){ document.addEventListener(t, function(ev){
+  if(ev.target.closest && ev.target.closest('[data-sgy="oauth"]')){ try{ localStorage.setItem("fh_sgy_began", String(Date.now())); }catch(e){} }
+}); });
 document.addEventListener("click", function(ev){
   const b = ev.target.closest("[data-sgy],[data-sgyf]"); if(!b) return;
   const f = b.getAttribute("data-sgyf");

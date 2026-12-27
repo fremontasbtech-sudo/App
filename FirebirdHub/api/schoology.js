@@ -34,11 +34,12 @@ const MAX_BYTES = 3 * 1024 * 1024;
 const LIMIT_PER_MIN = 20;
 const hits = new Map();
 
-function allowedOrigin(o){
+// The list, or the same address this function is served from (previews, localhost), as in ask.js.
+function allowedOrigin(req){
+  const o = req.headers.origin;
   if(!o) return false;
   if(ALLOWED_ORIGINS.includes(o)) return true;
-  // Vercel preview deployments of this project.
-  return /^https:\/\/(app|firebirdhub)-[a-z0-9-]+-fremont-asb-tech\.vercel\.app$/.test(o) || /^http:\/\/localhost:\d{2,5}$/.test(o);
+  try{ return new URL(o).host === String(req.headers["x-forwarded-host"] || req.headers.host || ""); }catch(e){ return false; }
 }
 function limited(ip){
   const now = Date.now(), list = (hits.get(ip) || []).filter(t => now - t < 60000);
@@ -172,14 +173,14 @@ async function fetchFeed(url){
 export default async function handler(req, res){
   res.setHeader("Vary", "Origin");
   res.setHeader("Cache-Control", "no-store");
-  if(allowedOrigin(req.headers.origin)){
+  if(allowedOrigin(req)){
     res.setHeader("Access-Control-Allow-Origin", req.headers.origin);
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
   }
   if(req.method === "OPTIONS"){ res.status(204).end(); return; }
   if(req.method !== "POST"){ res.status(405).json({ ok: false, error: "POST only" }); return; }
-  if(req.headers.origin && !allowedOrigin(req.headers.origin)){ res.status(403).json({ ok: false, error: "origin" }); return; }
+  if(req.headers.origin && !allowedOrigin(req)){ res.status(403).json({ ok: false, error: "origin" }); return; }
   const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || "?";
   if(limited(ip)){ res.setHeader("Retry-After", "60"); res.status(429).json({ ok: false, error: "busy" }); return; }
 

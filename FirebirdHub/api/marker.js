@@ -32,16 +32,50 @@ const WINDOW_MS = 10 * 60 * 1000;
 const posts = new Map();
 let cache = { at: 0, notes: null };
 
-const META_RE = /<!-- marker-meta\n([\s\S]*?)\n-->/;
+const EDITS_PER_WINDOW = 40;
+const FRESH_MS = 3000; // even ?fresh=1 asks GitHub at most this often
+
+/* ---------- the issue body (also used by marker/notes.mjs) ---------- */
+const META_START = "<!-- marker-meta\n", META_END = "\n-->";
+// The hidden block. < > @ are written as JSON escapes, so no text in it can end the block early.
+export function packMeta(meta) {
+  const json = JSON.stringify(meta).replace(/[<>@]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  return META_START + json + META_END;
+}
+// The block is always the last one in the body, whatever the comment text says.
+function findMeta(body) {
+  const s = String(body || "").replace(/\r\n/g, "\n");
+  const a = s.lastIndexOf(META_START), b = a < 0 ? -1 : s.indexOf(META_END, a);
+  return b < 0 ? null : { before: s.slice(0, a), json: s.slice(a + META_START.length, b), after: s.slice(b + META_END.length) };
+}
+export function readMeta(body) {
+  const f = findMeta(body);
+  if (!f) return null;
+  // Older comments wrote "-->" as "--\>".
+  try { return JSON.parse(f.json.replace(/--\\>/g, "-->")); } catch { return null; }
+}
+export function replaceMeta(body, meta) {
+  const f = findMeta(body);
+  return f ? f.before + packMeta(meta) + f.after : String(body || "");
+}
+// Comment text is shown on GitHub exactly as typed: no links, images, mentions or HTML.
+const plain = (s) => String(s).replace(/<!--/g, "<! --");
+function block(s) {
+  const text = plain(s), ticks = Math.max(2, ...(text.match(/`+/g) || []).map((x) => x.length));
+  const fence = "`".repeat(ticks + 1);
+  return fence + "text\n" + text + "\n" + fence;
+}
+const inline = (s) => "`" + (plain(s).replace(/`/g, "'").replace(/\s+/g, " ").trim() || "?") + "`";
 
 function ip(req) {
   const h = req.headers || {};
   return String(h["x-vercel-forwarded-for"] || h["x-forwarded-for"] || h["x-real-ip"] || "unknown").split(",")[0].trim();
 }
-function limited(addr) {
+function limited(addr, max = POSTS_PER_WINDOW) {
   const now = Date.now();
+  if (posts.size > 5000) posts.clear();
   const list = (posts.get(addr) || []).filter((t) => now - t < WINDOW_MS);
-  if (list.length >= POSTS_PER_WINDOW) { posts.set(addr, list); return true; }
+  if (list.length >= max) { posts.set(addr, list); return true; }
   list.push(now); posts.set(addr, list);
   return false;
 }
@@ -92,17 +126,17 @@ function cleanPage(p) {
 function render(meta) {
   const t = meta.target || {}, p = meta.page || {};
   const lines = [
-    `**${KIND_NAME[meta.kind] || "Edit"}** on \`${p.route || "#/"}\`${p.viewport ? ` (screen ${p.viewport.w}×${p.viewport.h})` : ""}${meta.name ? ` from ${meta.name}` : ""}`,
+    `**${KIND_NAME[meta.kind] || "Edit"}** on ${inline(p.route || "#/")}${p.viewport ? ` (screen ${p.viewport.w}×${p.viewport.h})` : ""}${meta.name ? ` from ${inline(meta.name)}` : ""}`,
     "",
-    meta.what && `**What:** ${meta.what}`,
-    meta.why && `**Details:** ${meta.why}`,
-    meta.fix && `**How it should be:** ${meta.fix}`,
+    meta.what && `**What:**\n${block(meta.what)}`,
+    meta.why && `**Details:**\n${block(meta.why)}`,
+    meta.fix && `**How it should be:**\n${block(meta.fix)}`,
     "",
-    `Element: \`${t.selector || "?"}\`${t.text ? ` "${t.text.slice(0, 90)}"` : ""}`,
+    `Element: ${inline(t.selector || "?")}${t.text ? ` ${inline(t.text.slice(0, 90))}` : ""}`,
     "",
     "Left on the Firebird Hub review copy. Claude reads the block below to find the element.",
     "",
-    "<!-- marker-meta\n" + JSON.stringify(meta).replace(/-->/g, "--\\>") + "\n-->",
+    packMeta(meta),
   ];
   return lines.filter((l) => typeof l === "string").join("\n");
 }
@@ -111,10 +145,8 @@ function title(meta) {
   return `[${KIND_NAME[meta.kind] || "Edit"}] ${s.length > 70 ? s.slice(0, 70) + "…" : s}`;
 }
 function parse(issue) {
-  const m = (issue.body || "").match(META_RE);
-  if (!m) return null;
-  let meta; try { meta = JSON.parse(m[1].replace(/--\\>/g, "-->")); } catch { return null; }
-  return { issue, meta };
+  const meta = readMeta(issue.body);
+  return meta ? { issue, meta } : null;
 }
 function toNote({ issue, meta }) {
   return {
@@ -125,8 +157,19 @@ function toNote({ issue, meta }) {
   };
 }
 
+let loading = null, version = 0, failedAt = 0;
+// A comment changed: a list that was already being read from GitHub is out of date, so it isn't kept.
+function changed(notes) { version++; loading = null; cache = { at: notes ? cache.at : 0, notes: notes || null }; }
 async function listNotes(fresh) {
-  if (!fresh && cache.notes && Date.now() - cache.at < 15000) return cache.notes;
+  if (cache.notes && Date.now() - cache.at < (fresh ? FRESH_MS : 15000)) return cache.notes;
+  // Requests that arrive together share one trip to GitHub.
+  if (loading) return loading;
+  if (Date.now() - failedAt < FRESH_MS) throw new Error("github failed just now");
+  const run = loadNotes().catch((e) => { failedAt = Date.now(); throw e; }).finally(() => { if (loading === run) loading = null; });
+  return (loading = run);
+}
+async function loadNotes() {
+  const v = version;
   const out = [];
   for (let page = 1; page <= 5; page++) {
     const batch = await gh(`/issues?labels=${LABEL}&state=all&per_page=100&page=${page}&sort=created&direction=asc`);
@@ -136,7 +179,7 @@ async function listNotes(fresh) {
     }
     if (batch.length < 100) break;
   }
-  cache = { at: Date.now(), notes: out };
+  if (v === version) cache = { at: Date.now(), notes: out };
   return out;
 }
 
@@ -155,6 +198,12 @@ export default async function handler(req, res) {
   try {
     if (req.method === "GET") return send(200, { notes: await listNotes(req.query && req.query.fresh) });
 
+    // Comments come from this copy's own pages only.
+    const from = req.headers.origin;
+    if (from) {
+      let host = ""; try { host = new URL(from).host; } catch {}
+      if (host !== String(req.headers["x-forwarded-host"] || req.headers.host || "")) return send(403, { error: "origin" });
+    }
     const body = await readBody(req).catch(() => null);
     if (body === null) return send(400, { error: "bad-json" });
 
@@ -170,18 +219,19 @@ export default async function handler(req, res) {
       meta.keyHash = sha(key);
       const issue = await gh("/issues", { method: "POST", body: JSON.stringify({ title: title(meta), body: render(meta), labels: [LABEL] }) });
       const note = toNote({ issue, meta });
-      if (cache.notes) cache.notes = [...cache.notes.filter((x) => x.n !== note.n), note];
+      changed(cache.notes && [...cache.notes.filter((x) => x.n !== note.n), note]);
       return send(201, { note, key });
     }
 
     if (n && (req.method === "PATCH" || req.method === "DELETE")) {
+      if (limited("edit " + ip(req), EDITS_PER_WINDOW)) return send(429, { error: "slow-down" });
       const p = parse(await gh("/issues/" + n));
       if (!p || !(p.issue.labels || []).some((l) => l.name === LABEL)) return send(404, { error: "no-such-note" });
       const key = req.headers["x-edit-key"];
       if (!key || sha(key) !== p.meta.keyHash) return send(403, { error: "not-yours" });
-      cache.at = 0;
       if (req.method === "DELETE") {
         await gh("/issues/" + n, { method: "PATCH", body: JSON.stringify({ state: "closed", state_reason: "not_planned" }) });
+        changed();
         return send(200, { ok: true });
       }
       const meta = { ...p.meta };
@@ -189,6 +239,7 @@ export default async function handler(req, res) {
       for (const k of ["what", "why", "fix"]) if (k in body) meta[k] = clip(body[k]);
       if (body.target) meta.target = cleanTarget(body.target);
       const issue = await gh("/issues/" + n, { method: "PATCH", body: JSON.stringify({ title: title(meta), body: render(meta) }) });
+      changed();
       return send(200, { note: toNote({ issue, meta }) });
     }
     return send(405, { error: "method" });
